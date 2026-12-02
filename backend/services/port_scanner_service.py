@@ -1,0 +1,484 @@
+"""
+UFW-WEB - Listening Ports & Container Scanner Service
+Inspects listening sockets (`ss -tulpn`), maps PIDs to host or container
+runtimes (Docker, Podman, nerdctl, crictl), caches the latest scan in memory,
+and matches listening ports against active UFW rules.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import glob
+import http.client
+import json
+import logging
+import os
+import re
+import shutil
+import socket
+from datetime import datetime, timezone
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+_port_scan_cache: dict[str, Any] | None = None
+_cache_lock = asyncio.Lock()
+
+
+def invalidate_port_cache() -> None:
+    """Clear the cached listening-port scan so the next request rescans."""
+    global _port_scan_cache
+    _port_scan_cache = None
+
+
+def _add_container_mapping(mapping: dict[str, str], cid: str, cname: str) -> None:
+    clean_id = cid.strip().lower()
+    clean_name = cname.strip().lstrip("/")
+    if not clean_id or not clean_name:
+        return
+    mapping.setdefault(clean_id, clean_name)
+    mapping.setdefault(clean_id[:12], clean_name)
+
+
+async def _run_cmd(args: list[str], timeout: float = 5.0) -> tuple[int, str, str]:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        return (
+            proc.returncode or 0,
+            stdout.decode("utf-8", errors="replace"),
+            stderr.decode("utf-8", errors="replace"),
+        )
+    except (FileNotFoundError, OSError, asyncio.TimeoutError) as exc:
+        return 1, "", str(exc)
+
+
+class _UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, socket_path: str, timeout: float = 5.0) -> None:
+        super().__init__("localhost", timeout=timeout)
+        self._socket_path = socket_path
+
+    def connect(self) -> None:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(self._socket_path)
+        self.sock = sock
+
+
+def _query_docker_socket(path: str) -> Any | None:
+    """Query /var/run/docker.sock over Unix domain socket without needing docker CLI."""
+    sock_path = "/var/run/docker.sock"
+    if not os.path.exists(sock_path):
+        return None
+    conn: _UnixHTTPConnection | None = None
+    try:
+        conn = _UnixHTTPConnection(sock_path, timeout=5.0)
+        conn.request("GET", path, headers={"Host": "localhost", "Connection": "close"})
+        resp = conn.getresponse()
+        body = resp.read()
+        if not body:
+            return {"_error": f"HTTP {resp.status} {resp.reason} (empty body)"}
+        data = json.loads(body.decode("utf-8", errors="replace"))
+        if resp.status >= 400 and isinstance(data, dict):
+            return {"_error": data.get("message") or f"HTTP {resp.status} {resp.reason}"}
+        return data
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        return {"_error": f"{type(exc).__name__}: {exc}"}
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+async def _collect_container_mappings() -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """Collect container ID -> name and container IP -> name mappings."""
+    id_to_name: dict[str, str] = {}
+    ip_to_name: dict[str, str] = {}
+    warnings: list[str] = []
+    saw_runtime = False
+
+    # 1. Docker CLI
+    if shutil.which("docker"):
+        saw_runtime = True
+        rc, ps_out, _ = await _run_cmd(["docker", "ps", "-aq", "--no-trunc"])
+        cids = [line.strip() for line in ps_out.splitlines() if line.strip()]
+        if rc == 0 and cids:
+            rc_ins, ins_out, _ = await _run_cmd(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    "{{.Id}}\t{{.Name}}\t{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
+                    *cids,
+                ]
+            )
+            if rc_ins == 0:
+                for line in ins_out.splitlines():
+                    parts = line.split("\t")
+                    if len(parts) >= 2:
+                        _add_container_mapping(id_to_name, parts[0], parts[1])
+                    if len(parts) >= 3 and parts[1].strip():
+                        cname = parts[1].strip().lstrip("/")
+                        for ip in parts[2].split():
+                            ip_to_name.setdefault(ip.strip(), cname)
+
+    # 1b. Docker Unix socket fallback (useful inside containers without docker CLI)
+    if os.path.exists("/var/run/docker.sock"):
+        saw_runtime = True
+        sock_containers = _query_docker_socket("/containers/json?all=1")
+        if isinstance(sock_containers, list):
+            for item in sock_containers:
+                if not isinstance(item, dict):
+                    continue
+                cid = str(item.get("Id") or "")
+                names = item.get("Names") or []
+                cname = str(names[0]) if names else ""
+                _add_container_mapping(id_to_name, cid, cname)
+                nets = (item.get("NetworkSettings") or {}).get("Networks") or {}
+                if isinstance(nets, dict) and cname:
+                    clean_name = cname.strip().lstrip("/")
+                    for net_info in nets.values():
+                        if isinstance(net_info, dict) and net_info.get("IPAddress"):
+                            ip_to_name.setdefault(str(net_info["IPAddress"]), clean_name)
+        elif isinstance(sock_containers, dict) and (
+            sock_containers.get("_error") or sock_containers.get("message")
+        ):
+            err_msg = sock_containers.get("_error") or sock_containers.get("message")
+            warnings.append(f"Docker socket error: {err_msg}")
+        else:
+            warnings.append("Could not read container list from /var/run/docker.sock.")
+
+    # 2. On-disk Docker metadata fallback
+    for cfg in glob.glob("/var/lib/docker/containers/[0-9a-f]*/config.v2.json"):
+        try:
+            cid = os.path.basename(os.path.dirname(cfg))
+            with open(cfg, "r", encoding="utf-8", errors="replace") as fh:
+                data = json.load(fh)
+            cname = str(data.get("Name") or "")
+            _add_container_mapping(id_to_name, cid, cname)
+        except OSError:
+            continue
+        except ValueError:
+            continue
+
+    # 3. Podman (root + rootless user runtimes)
+    if shutil.which("podman"):
+        rc, out, _ = await _run_cmd(
+            ["podman", "ps", "-aq", "--no-trunc", "--format", "{{.Id}}\t{{.Names}}"]
+        )
+        if rc == 0:
+            for line in out.splitlines():
+                if "\t" in line:
+                    cid, cname = line.split("\t", 1)
+                    _add_container_mapping(id_to_name, cid, cname)
+        for sock_path in glob.glob("/run/user/*/podman/podman.sock"):
+            if not os.path.exists(sock_path):
+                continue
+            rc, out, _ = await _run_cmd(
+                [
+                    "podman",
+                    "--url",
+                    f"unix://{sock_path}",
+                    "ps",
+                    "-aq",
+                    "--no-trunc",
+                    "--format",
+                    "{{.Id}}\t{{.Names}}",
+                ]
+            )
+            if rc == 0:
+                for line in out.splitlines():
+                    if "\t" in line:
+                        cid, cname = line.split("\t", 1)
+                        _add_container_mapping(id_to_name, cid, cname)
+
+    # 4. nerdctl (containerd)
+    if shutil.which("nerdctl"):
+        rc, out, _ = await _run_cmd(
+            ["nerdctl", "ps", "-aq", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}"]
+        )
+        if rc == 0:
+            for line in out.splitlines():
+                if "\t" in line:
+                    cid, cname = line.split("\t", 1)
+                    _add_container_mapping(id_to_name, cid, cname)
+
+    # 5. crictl (CRI-O / containerd in Kubernetes/k3s)
+    if shutil.which("crictl"):
+        rc, out, _ = await _run_cmd(["crictl", "ps", "-a", "-o", "json"])
+        if rc == 0 and out.strip():
+            try:
+                payload = json.loads(out)
+                for item in payload.get("containers", []):
+                    cid = str(item.get("id") or "")
+                    cname = str((item.get("metadata") or {}).get("name") or "")
+                    _add_container_mapping(id_to_name, cid, cname)
+            except ValueError:
+                pass
+
+    if not saw_runtime and not id_to_name:
+        warnings.append(
+            "No container runtime socket or CLI found (mount /var/run/docker.sock:ro to resolve container names)."
+        )
+
+    return id_to_name, ip_to_name, warnings
+
+
+def _resolve_container_for_pid(
+    pid: int,
+    id_to_name: dict[str, str],
+    ip_to_name: dict[str, str],
+) -> str:
+    cgroup_path = f"/proc/{pid}/cgroup"
+    try:
+        with open(cgroup_path, "r", encoding="utf-8", errors="replace") as fh:
+            cgroup_text = fh.read()
+    except OSError:
+        return "host / unknown"
+
+    match = re.search(r"([0-9a-fA-F]{64})", cgroup_text)
+    if match:
+        cid = match.group(1).lower()
+        name = id_to_name.get(cid) or id_to_name.get(cid[:12])
+        if name:
+            return f"{name} ({cid[:12]})"
+        return f"container:{cid[:12]}"
+
+    cmdline_path = f"/proc/{pid}/cmdline"
+    try:
+        with open(cmdline_path, "rb") as fh:
+            cmdline = fh.read().replace(b"\x00", b" ").decode("utf-8", errors="replace")
+    except OSError:
+        cmdline = ""
+
+    if "docker-proxy" in cmdline:
+        ip_match = re.search(r"-container-ip\s+(\S+)", cmdline)
+        if ip_match:
+            proxy_ip = ip_match.group(1)
+            matched = ip_to_name.get(proxy_ip)
+            if matched:
+                return f"{matched} (via docker-proxy)"
+
+    return "host"
+
+
+def _split_local_address(local_addr: str) -> tuple[str, int | None, bool]:
+    """Split `ss` Local Address:Port into (address, port, is_loopback)."""
+    if ":" not in local_addr:
+        return local_addr, None, False
+    addr_part, port_str = local_addr.rsplit(":", 1)
+    clean_addr = addr_part.strip("[]")
+    base_addr = clean_addr.split("%", 1)[0]
+    is_loopback = base_addr == "::1" or base_addr.startswith("127.")
+    port = int(port_str) if port_str.isdigit() else None
+    return local_addr, port, is_loopback
+
+
+def parse_ss_output(
+    output: str,
+    id_to_name: dict[str, str],
+    ip_to_name: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Parse `ss -tulpn` output into structured socket rows."""
+    rows: list[dict[str, Any]] = []
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("Netid"):
+            continue
+        parts = line.split(None, 6)
+        if len(parts) < 5:
+            continue
+        proto = parts[0].lower()
+        state = parts[1]
+        local_addr = parts[4]
+        extra = parts[6] if len(parts) > 6 else ""
+
+        _, port, is_loopback = _split_local_address(local_addr)
+        pid_match = re.search(r"pid=(\d+)", extra)
+        proc_match = re.search(r'users:\(\("([^"]+)"', extra)
+        pid = int(pid_match.group(1)) if pid_match else None
+        proc = proc_match.group(1) if proc_match else "-"
+
+        if pid is not None:
+            proc_display = f"{proc}({pid})"
+            container = _resolve_container_for_pid(pid, id_to_name, ip_to_name)
+        else:
+            proc_display = proc
+            container = "unknown (no PID)"
+
+        rows.append(
+            {
+                "proto": proto,
+                "state": state,
+                "local_address": local_addr,
+                "port": port,
+                "process": proc_display,
+                "pid": pid,
+                "container": container,
+                "is_loopback": is_loopback,
+            }
+        )
+    return rows
+
+
+def _extract_rule_port_specs(rule_to: str) -> list[tuple[str, str]]:
+    """Extract (port_spec, proto) pairs from a UFW rule `to` field."""
+    cleaned = re.sub(r"\s*\(v6\)\s*$", "", str(rule_to or "").strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+on\s+\S+\s*$", "", cleaned, flags=re.IGNORECASE).strip()
+    if not cleaned:
+        return []
+
+    specs: list[tuple[str, str]] = []
+    for token in cleaned.split():
+        if re.fullmatch(r"\d+(?:[:,-]\d+)*(?:/(?:tcp|udp|any))?", token, flags=re.IGNORECASE):
+            if "/" in token:
+                p_part, proto_part = token.split("/", 1)
+                specs.append((p_part, proto_part.lower()))
+            else:
+                specs.append((token, "any"))
+    return specs
+
+
+def _port_matches_spec(port: int, spec: str) -> bool:
+    for item in spec.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if ":" in item:
+            start_s, end_s = item.split(":", 1)
+            if start_s.isdigit() and end_s.isdigit() and int(start_s) <= port <= int(end_s):
+                return True
+        elif "-" in item:
+            start_s, end_s = item.split("-", 1)
+            if start_s.isdigit() and end_s.isdigit() and int(start_s) <= port <= int(end_s):
+                return True
+        elif item.isdigit() and int(item) == port:
+            return True
+    return False
+
+
+def _normalize_socket_proto(proto: str) -> str:
+    low = proto.lower()
+    if low.startswith("tcp"):
+        return "tcp"
+    if low.startswith("udp"):
+        return "udp"
+    return low
+
+
+def match_rules_to_port(
+    proto: str,
+    port: int | None,
+    rules: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], str]:
+    """Return (matched_rules, match_status) for a listening socket."""
+    if port is None:
+        return [], "none"
+
+    sock_proto = _normalize_socket_proto(proto)
+    matches: list[dict[str, Any]] = []
+
+    for rule in rules:
+        specs = _extract_rule_port_specs(str(rule.get("to") or ""))
+        if not specs:
+            continue
+        matched = False
+        for port_spec, rule_proto in specs:
+            if rule_proto not in ("any", "", sock_proto):
+                continue
+            if _port_matches_spec(port, port_spec):
+                matched = True
+                break
+        if matched:
+            matches.append(
+                {
+                    "id": rule.get("id"),
+                    "action": rule.get("action", ""),
+                    "to": rule.get("to", ""),
+                    "from": rule.get("from", ""),
+                    "interface": rule.get("interface", ""),
+                    "in_interface": rule.get("in_interface", ""),
+                    "out_interface": rule.get("out_interface", ""),
+                    "log_mode": rule.get("log_mode", ""),
+                    "comment": rule.get("comment", ""),
+                }
+            )
+
+    if not matches:
+        return [], "none"
+
+    actions_upper = [str(m.get("action") or "").upper() for m in matches]
+    if any("ALLOW" in a or "LIMIT" in a for a in actions_upper):
+        return matches, "allow"
+    return matches, "deny"
+
+
+def enrich_ports_with_rules(
+    scan_result: dict[str, Any],
+    rules: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Attach current UFW rule matches to each scanned port row."""
+    enriched_rows: list[dict[str, Any]] = []
+    for row in scan_result.get("rows", []):
+        matches, match_status = match_rules_to_port(
+            str(row.get("proto") or ""),
+            row.get("port"),
+            rules,
+        )
+        enriched_rows.append(
+            {
+                **row,
+                "matched_rules": matches,
+                "match_status": match_status,
+            }
+        )
+    return {
+        "scanned_at": scan_result.get("scanned_at"),
+        "cached": scan_result.get("cached", False),
+        "warnings": list(scan_result.get("warnings", [])),
+        "rows": enriched_rows,
+    }
+
+
+async def run_port_scan() -> dict[str, Any]:
+    """Execute the live socket + container scan and return un-enriched scan data."""
+    warnings: list[str] = []
+    if not shutil.which("ss"):
+        warnings.append("`ss` command (iproute2) is not installed in this environment.")
+        return {
+            "scanned_at": datetime.now(timezone.utc).isoformat(),
+            "warnings": warnings,
+            "rows": [],
+        }
+
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        warnings.append("Backend is not running as root; PIDs and /proc cgroups may be hidden.")
+
+    id_to_name, ip_to_name, runtime_warnings = await _collect_container_mappings()
+    warnings.extend(runtime_warnings)
+    rc, ss_out, ss_err = await _run_cmd(["ss", "-tulpn"])
+    if rc != 0:
+        warnings.append(ss_err.strip() or f"`ss -tulpn` exited with status {rc}.")
+        rows: list[dict[str, Any]] = []
+    else:
+        rows = parse_ss_output(ss_out, id_to_name, ip_to_name)
+
+    return {
+        "scanned_at": datetime.now(timezone.utc).isoformat(),
+        "warnings": warnings,
+        "rows": rows,
+    }
+
+
+async def get_listening_ports(force_refresh: bool = False) -> dict[str, Any]:
+    """Return cached listening-port scan or run a fresh scan when empty/forced."""
+    global _port_scan_cache
+    async with _cache_lock:
+        if not force_refresh and _port_scan_cache is not None:
+            return {**_port_scan_cache, "cached": True}
+        fresh = await run_port_scan()
+        _port_scan_cache = fresh
+        return {**fresh, "cached": False}

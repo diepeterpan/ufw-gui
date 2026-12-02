@@ -1,0 +1,173 @@
+import { useState } from "react";
+import RulesTable from "./RulesTable";
+import RuleModal, { type RuleFormData } from "./RuleModal";
+
+interface DashboardProps {
+  status: any;
+  diagnostics: any;
+  rules: any[];
+  apps?: string[];
+  interfaces?: string[];
+  isSuperadmin?: boolean;
+  apiAction: (url: string, method: string, body?: any) => void;
+}
+
+function looksLikeIpOrCidr(token: string): boolean {
+  // IPv4 / IPv4 CIDR or IPv6 / IPv6 CIDR (contains colon + hex/cidr, not pure digits:digits port range)
+  if (/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(token)) return true;
+  if (token.includes(":") && !/^\d+:\d+$/.test(token) && /^[0-9a-fA-F:]+(\/\d{1,3})?$/.test(token)) {
+    return true;
+  }
+  return false;
+}
+
+function parseEndpoint(
+  raw: string,
+  allowApp: boolean
+): { ip: string; port: string; proto: string; app: string } {
+  const cleaned = String(raw || "")
+    .replace(/\s*\(v6\)\s*$/i, "")
+    .replace(/\s*\(out\)\s*$/i, "")
+    .trim();
+  if (!cleaned || cleaned.toLowerCase() === "anywhere") {
+    return { ip: "", port: "", proto: "", app: "" };
+  }
+
+  let ip = "";
+  let rest = cleaned;
+  const firstTok = cleaned.split(/\s+/, 1)[0];
+  if (firstTok && looksLikeIpOrCidr(firstTok)) {
+    ip = firstTok;
+    rest = cleaned.slice(firstTok.length).trim();
+  }
+
+  let port = "";
+  let proto = "";
+  let app = "";
+  if (rest && rest.toLowerCase() !== "anywhere") {
+    if (/^[0-9,:]+(\/(tcp|udp))?$/i.test(rest)) {
+      if (rest.includes("/")) {
+        const [p, pr] = rest.split("/", 2);
+        port = p.trim();
+        proto = pr.trim().toLowerCase();
+      } else {
+        port = rest;
+      }
+    } else if (allowApp) {
+      app = rest;
+    }
+  }
+  return { ip, port, proto, app };
+}
+
+function parseRuleToForm(rule: any): RuleFormData {
+  const actionUpper = String(rule.action || "").toUpperCase();
+  let action = "allow";
+  if (actionUpper.includes("DENY")) action = "deny";
+  else if (actionUpper.includes("REJECT")) action = "reject";
+  else if (actionUpper.includes("LIMIT")) action = "limit";
+  let direction = "in";
+  if (actionUpper.includes("FWD")) direction = "route";
+  else if (actionUpper.includes("OUT")) direction = "out";
+
+  const fromParsed = parseEndpoint(rule.from, false);
+  const toParsed = parseEndpoint(rule.to, true);
+  const proto = toParsed.proto || fromParsed.proto;
+
+  return {
+    action,
+    port: toParsed.port,
+    proto,
+    ip: direction === "out" ? toParsed.ip : fromParsed.ip,
+    src_ip: fromParsed.ip,
+    src_port: fromParsed.port,
+    dst_ip: toParsed.ip,
+    interface: rule.interface || "",
+    in_interface:
+      rule.in_interface || (direction === "in" ? rule.interface || "" : ""),
+    out_interface:
+      rule.out_interface || (direction === "out" ? rule.interface || "" : ""),
+    comment: rule.comment || "",
+    app: toParsed.app,
+    direction,
+    log_mode: rule.log_mode || "",
+  };
+}
+
+function Dashboard({
+  status,
+  diagnostics,
+  rules,
+  apps = [],
+  interfaces = [],
+  isSuperadmin = false,
+  apiAction,
+}: DashboardProps) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<"add" | "edit">("add");
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [modalInitialData, setModalInitialData] = useState<RuleFormData | undefined>(undefined);
+
+  const openAddModal = () => {
+    setModalMode("add");
+    setEditingRuleId(null);
+    setModalInitialData(undefined);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (rule: any) => {
+    setModalMode("edit");
+    setEditingRuleId(String(rule.id));
+    setModalInitialData(parseRuleToForm(rule));
+    setModalOpen(true);
+  };
+
+  const handleModalSubmit = (data: RuleFormData) => {
+    if (modalMode === "add") {
+      apiAction("/api/rule", "POST", data);
+    } else if (editingRuleId) {
+      apiAction(`/api/rule/${editingRuleId}`, "PUT", data);
+    }
+    setModalOpen(false);
+  };
+
+  const handleDownloadRules = () => {
+    const exported = rules.map((r: any) => parseRuleToForm(r));
+    const blob = new Blob([JSON.stringify({ rules: exported }, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "ufw-rules.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="main-pane main-pane-full">
+      <RulesTable
+        rules={rules}
+        status={status}
+        diagnostics={diagnostics}
+        isSuperadmin={isSuperadmin}
+        apiAction={apiAction}
+        onEdit={openEditModal}
+        onAddRule={openAddModal}
+        onDownloadRules={handleDownloadRules}
+      />
+
+      <RuleModal
+        isOpen={modalOpen}
+        mode={modalMode}
+        initialData={modalInitialData}
+        apps={apps}
+        interfaces={interfaces}
+        onClose={() => setModalOpen(false)}
+        onSubmit={handleModalSubmit}
+      />
+    </div>
+  );
+}
+
+export default Dashboard;

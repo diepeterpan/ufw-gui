@@ -1,0 +1,17 @@
+{
+  "name": "UFW Administration Firewall Manager",
+  "short_name": "UFW Administration",
+  "description": "Modern firewall management for Linux via Docker",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c0d12",
+  "theme_color": "#00d4ff",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+services:
+  ufw-web:
+    build: .
+    container_name: ufw-web
+    network_mode: host
+    pid: host
+    cap_add:
+      - NET_ADMIN
+      - SYS_PTRACE
+      - DAC_OVERRIDE
+      - DAC_READ_SEARCH
+      - FOWNER
+      - SETUID
+      - SETGID
+      # - SYSLOG  # Uncomment to allow reading dmesg if /var/log/ufw.log (rsyslog) is not present
+    security_opt:
+      - apparmor:unconfined # Allows ss -tulpn to read /proc/<pid>/fd across host and other containers
+    environment:
+      - TZ=Africa/Johannesburg
+      - PORT=8080
+      - UFW_GUI_BIND_ADDRESS=${UFW_GUI_BIND_ADDRESS:-127.0.0.1}
+      - UFW_GUI_SECRET_KEY=${UFW_GUI_SECRET_KEY:?Set UFW_GUI_SECRET_KEY in .env}
+      - UFW_GUI_SETUP_TOKEN=${UFW_GUI_SETUP_TOKEN:-}
+    volumes:
+      - ./data:/app/data
+      - /etc/ufw:/etc/ufw
+      - /var/log:/var/log:ro
+      - /etc/localtime:/etc/localtime:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: always
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health')" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

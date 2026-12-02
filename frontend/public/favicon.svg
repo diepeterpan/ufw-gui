@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="shieldBg" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#1e3a8a" />
+    </linearGradient>
+    <linearGradient id="shieldInner" x1="18" y1="12" x2="46" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#93c5fd" stop-opacity="0.85" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M32 5L10 13.5V30.5C10 44.8 19.4 55.6 32 59.5C44.6 55.6 54 44.8 54 30.5V13.5L32 5Z"
+    fill="url(#shieldBg)"
+    stroke="#7dd3fc"
+    stroke-width="2.5"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M32 13L17 18.8V30.5C17 40.5 23.4 48.2 32 51.3C40.6 48.2 47 40.5 47 30.5V18.8L32 13Z"
+    fill="#0f172a"
+    fill-opacity="0.28"
+    stroke="#bae6fd"
+    stroke-opacity="0.55"
+    stroke-width="1.5"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M24 27H40M24 33H40M32 21V41"
+    stroke="url(#shieldInner)"
+    stroke-width="2.8"
+    stroke-linecap="round"
+  />
+</svg>

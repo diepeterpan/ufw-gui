@@ -1,0 +1,51 @@
+services:
+  test-ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ufw-web-test-ui
+    command: [ "sh", "-c", "update-alternatives --set iptables /usr/sbin/iptables-legacy && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy; sed -i 's/^IPV6=yes/IPV6=no/' /etc/default/ufw; ufw --force disable; ufw allow 8080/tcp; ufw --force enable; exec uvicorn backend.main:app --host \"${UFW_GUI_BIND_ADDRESS:-0.0.0.0}\" --port \"${PORT:-8080}\" --ssl-keyfile /app/certs/key.pem --ssl-certfile /app/certs/cert.pem" ]
+    ports:
+      - "8080:8080"
+    networks:
+      - ufw-test-net
+    cap_add:
+      - NET_ADMIN
+      - SYS_PTRACE
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+      - SYSLOG
+    environment:
+      - TZ=Africa/Johannesburg
+      - PORT=8080
+      - UFW_GUI_BIND_ADDRESS=0.0.0.0
+      - UFW_GUI_SECRET_KEY=5c151e29b8aa8f90eaccad3d64e8de4976afb6dfc3e512c78a49f7cebd5b55c3
+      - UFW_GUI_SETUP_TOKEN=300ad0eac9f5094b697068ef2ad9f72f3025327f59f66100ea2c0ef145840d7b
+      - FORWARDED_ALLOW_IPS=192.168.224.4
+    volumes:
+      - ufw-test-data:/app/data
+      - ufw-test-etc:/etc/ufw
+      - ./test-certs:/app/certs:ro
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import ssl, urllib.request; urllib.request.urlopen('https://localhost:8080/api/health', context=ssl._create_unverified_context())" ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  test-peer:
+    image: alpine:3.20
+    container_name: ufw-web-test-peer
+    networks:
+      - ufw-test-net
+    command: [ "sh", "-c", "apk add --no-cache curl iputils && sleep infinity" ]
+
+networks:
+  ufw-test-net:
+    driver: bridge
+
+volumes:
+  ufw-test-data:
+  ufw-test-etc:
