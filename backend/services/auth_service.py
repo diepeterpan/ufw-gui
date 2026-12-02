@@ -44,16 +44,24 @@ def _password_bytes(password: str) -> bytes | None:
         return None
 
 
-def create_access_token(username: str, role: str = "admin") -> str:
+def create_access_token(
+    username: str, role: str = "admin", token_version: int = 1
+) -> str:
     expire = datetime.now(UTC) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     return jwt.encode(
-        {"sub": username, "role": role, "exp": expire, "type": "access"},
+        {
+            "sub": username,
+            "role": role,
+            "exp": expire,
+            "type": "access",
+            "tv": token_version,
+        },
         SECRET_KEY,
         algorithm=ALGORITHM,
     )
 
 
-def create_refresh_token(username: str) -> str:
+def create_refresh_token(username: str, token_version: int = 1) -> str:
     expire = datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     return jwt.encode(
         {
@@ -61,6 +69,7 @@ def create_refresh_token(username: str) -> str:
             "exp": expire,
             "type": "refresh",
             "jti": secrets.token_urlsafe(16),
+            "tv": token_version,
         },
         SECRET_KEY,
         algorithm=ALGORITHM,
@@ -116,7 +125,7 @@ def hash_password(password: str) -> str:
 
 
 async def get_current_user(token: str = token_dependency) -> dict:
-    from backend.services.filesystem_service import load_users
+    from backend.services.filesystem_service import get_token_version, load_users
 
     payload = verify_access_token(token)
     if not payload:
@@ -126,4 +135,6 @@ async def get_current_user(token: str = token_dependency) -> dict:
     users = load_users()
     if not username or username not in users:
         raise HTTPException(status_code=401, detail="Invalid authentication")
+    if payload.get("tv", 1) != get_token_version(username):
+        raise HTTPException(status_code=401, detail="Token has been revoked")
     return {"username": username, "role": users[username].get("role", "admin")}

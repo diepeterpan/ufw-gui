@@ -74,6 +74,12 @@ function App() {
   const authHeaders = { "Authorization": "Bearer " + token, "Content-Type": "application/json" }
 
   const logout = () => {
+    if (token) {
+      fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      }).catch(() => {})
+    }
     writeAuthToken(null)
     setToken(null)
     setUser(null)

@@ -5,6 +5,8 @@ UFW-WEB - Authentication router
 import os
 import secrets
 import sqlite3
+import time
+from collections import defaultdict, deque
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
@@ -23,8 +25,10 @@ from backend.services.database_service import (
     log_action,
 )
 from backend.services.filesystem_service import (
+    bump_token_version,
     change_own_password,
     create_initial_admin,
+    get_token_version,
     load_users,
 )
 from backend.utils.validators import is_valid_new_password, is_valid_username
@@ -33,6 +37,49 @@ current_user_dependency = Depends(get_current_user)
 password_form_dependency = Depends()
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
+
+
+class _FailureRateLimiter:
+    """In-memory sliding-window rate limiter for failed authentication attempts."""
+
+    def __init__(self, max_failures: int, window_seconds: int) -> None:
+        self.max_failures = max_failures
+        self.window_seconds = window_seconds
+        self._failures: dict[str, deque[float]] = defaultdict(deque)
+
+    def _prune(self, key: str, now: float) -> deque[float]:
+        q = self._failures[key]
+        cutoff = now - self.window_seconds
+        while q and q[0] <= cutoff:
+            q.popleft()
+        return q
+
+    def check(self, key: str) -> None:
+        now = time.monotonic()
+        q = self._prune(key, now)
+        if len(q) >= self.max_failures:
+            retry_after = max(1, int(self.window_seconds - (now - q[0])))
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed attempts. Please try again later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+    def record_failure(self, key: str) -> None:
+        now = time.monotonic()
+        q = self._prune(key, now)
+        q.append(now)
+
+    def clear(self, key: str) -> None:
+        self._failures.pop(key, None)
+
+
+_login_limiter = _FailureRateLimiter(max_failures=5, window_seconds=60)
+_setup_limiter = _FailureRateLimiter(max_failures=5, window_seconds=300)
+
+
+def _client_key(request: Request) -> str:
+    return request.client.host if request.client and request.client.host else "unknown"
 
 
 @router.get("/setup-needed")
@@ -59,6 +106,8 @@ async def setup_admin(
     setup_token: str = Body("", max_length=256),
     init_storage: bool = Body(False),
 ):
+    client_ip = _client_key(request)
+    _setup_limiter.check(client_ip)
     # Trust only the ASGI server's scheme, never a client-supplied header here.
     # A TLS-terminating proxy must be explicitly trusted by the ASGI server.
     if request.url.scheme != "https":
@@ -71,6 +120,7 @@ async def setup_admin(
     ):
         raise HTTPException(status_code=503, detail="Admin setup is unavailable")
     if not setup_token.isascii() or not secrets.compare_digest(configured, setup_token):
+        _setup_limiter.record_failure(client_ip)
         raise HTTPException(status_code=403, detail="Admin setup is not authorized")
 
     if len(username) > 64 or not is_valid_username(username):
@@ -116,15 +166,23 @@ async def setup_admin(
 
 
 @router.post("/login")
-async def login(form_data: OAuth2PasswordRequestForm = password_form_dependency):
+async def login(
+    request: Request,
+    form_data: OAuth2PasswordRequestForm = password_form_dependency,
+):
+    client_ip = _client_key(request)
+    _login_limiter.check(client_ip)
     users = load_users()
     u = users.get(form_data.username)
     if not u or not verify_password(form_data.password, u["password"]):
+        _login_limiter.record_failure(client_ip)
         raise HTTPException(status_code=401, detail="Incorrect username or password")
 
+    _login_limiter.clear(client_ip)
     role = u.get("role", "admin")
-    access_token = create_access_token(form_data.username, role)
-    refresh_token = create_refresh_token(form_data.username)
+    tv = get_token_version(form_data.username)
+    access_token = create_access_token(form_data.username, role, token_version=tv)
+    refresh_token = create_refresh_token(form_data.username, token_version=tv)
     return {
         "access_token": access_token,
         "refresh_token": refresh_token,
@@ -146,15 +204,25 @@ async def refresh_token(
     users = load_users()
     if username not in users:
         raise HTTPException(status_code=401, detail="User not found")
+    tv = get_token_version(username)
+    if refresh.get("tv", 1) != tv:
+        raise HTTPException(status_code=401, detail="Refresh token has been revoked")
 
     role = users[username].get("role", "admin")
-    new_access = create_access_token(username, role)
-    new_refresh = create_refresh_token(username)
+    new_access = create_access_token(username, role, token_version=tv)
+    new_refresh = create_refresh_token(username, token_version=tv)
     return {
         "access_token": new_access,
         "refresh_token": new_refresh,
         "token_type": "bearer",
     }
+
+
+@router.post("/logout")
+async def logout_user(user=current_user_dependency):
+    """Revoke all existing access and refresh tokens for the current user."""
+    bump_token_version(user["username"])
+    return {"status": "success"}
 
 
 @router.get("/me")
@@ -188,5 +256,6 @@ async def change_password(
     if result == "not_found":
         raise HTTPException(status_code=404, detail="User not found")
 
+    bump_token_version(user["username"])
     log_action(user["username"], "CHANGE_OWN_PASSWORD", user["username"])
     return {"status": "success"}

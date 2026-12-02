@@ -298,6 +298,63 @@ def load_config() -> dict:
     return {}
 
 
+_TOKEN_VERSIONS: dict[tuple[str, str], int] = {}
+
+
+def _token_versions_path() -> str:
+    return os.path.join(DATA_DIR, "token_versions.json")
+
+
+def _load_token_versions_file() -> dict[str, int]:
+    path = _token_versions_path()
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            return {
+                str(k): int(v)
+                for k, v in data.items()
+                if isinstance(v, int) and not isinstance(v, bool) and v >= 1
+            }
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def get_token_version(username: str) -> int:
+    """Return the active token version for a user (defaults to 1)."""
+    data_dir = os.path.abspath(DATA_DIR)
+    key = (data_dir, username)
+    if key in _TOKEN_VERSIONS:
+        return _TOKEN_VERSIONS[key]
+    versions = _load_token_versions_file()
+    ver = versions.get(username, 1)
+    _TOKEN_VERSIONS[key] = ver
+    return ver
+
+
+def bump_token_version(username: str) -> int:
+    """Increment and persist the user's token version to revoke prior JWTs."""
+    data_dir = os.path.abspath(DATA_DIR)
+    versions = _load_token_versions_file()
+    current = max(_TOKEN_VERSIONS.get((data_dir, username), 1), versions.get(username, 1))
+    new_ver = current + 1
+    _TOKEN_VERSIONS[(data_dir, username)] = new_ver
+    versions[username] = new_ver
+    if os.path.isdir(DATA_DIR):
+        fd, temp_path = tempfile.mkstemp(dir=DATA_DIR, prefix="tv_", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(versions, fh)
+            os.replace(temp_path, _token_versions_path())
+        except OSError:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+    return new_ver
+
+
 def save_config(data: dict):
     fd, temp_path = tempfile.mkstemp(dir=DATA_DIR, prefix="config_", suffix=".tmp")
     try:

@@ -124,8 +124,11 @@ The easiest way to run **UFW Administration** is using `docker-compose.yml`:
 
 4.  **Start Containers:**
     By default the backend listens only on host loopback (`127.0.0.1:8080`).
-    Configure an HTTPS reverse proxy reachable by trusted administrators. Login
-    is not rate-limited. Keep setup private until the first admin is created.
+    Configure an HTTPS reverse proxy reachable by trusted administrators. Failed
+    login and setup attempts are rate-limited in-app (with `429` + `Retry-After`),
+    and you should still add proxy-level rate limiting and keep setup private until
+    the first admin is created. Logout, password changes, and user role/password
+    updates revoke previously issued access and refresh tokens server-side.
     `UFW_GUI_BIND_ADDRESS` can override the bind address; exposing the backend
     directly requires a separate trusted network boundary. A reverse proxy alone
     is insufficient if clients can bypass it and reach the HTTP backend.

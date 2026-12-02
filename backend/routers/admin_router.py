@@ -3,6 +3,7 @@ UFW-WEB - Admin, settings, and snapshots router
 """
 
 import logging
+import re
 import sqlite3
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -12,6 +13,7 @@ from backend.services.auth_service import get_current_user, hash_password
 from backend.services.database_service import get_audit_logs, log_action
 from backend.services.filesystem_service import (
     SNAPSHOT_RESTORE_UNAVAILABLE,
+    bump_token_version,
     create_regular_user,
     delete_user_record,
     list_snapshots,
@@ -28,6 +30,8 @@ from backend.utils.validators import is_valid_new_password, is_valid_username
 current_user_dependency = Depends(get_current_user)
 
 router = APIRouter(prefix="/api", tags=["Admin"])
+
+_TELEGRAM_TOKEN_RE = re.compile(r"^[A-Za-z0-9_:-]+$")
 logger = logging.getLogger(__name__)
 
 
@@ -150,6 +154,7 @@ async def update_user(
             detail="Cannot remove the last superadmin. At least one superadmin is required.",
         )
 
+    bump_token_version(username)
     changes = []
     if clean_role is not None:
         changes.append(f"role={clean_role}")
@@ -182,6 +187,7 @@ async def del_user(username: str, user=current_user_dependency):
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
     if result in ("superadmin", "last_superadmin"):
         raise HTTPException(status_code=400, detail="Cannot delete a superadmin")
+    bump_token_version(username)
     log_action(user["username"], "DEL_USER", username)
     return {"status": "success"}
 
@@ -212,7 +218,12 @@ async def save_settings(
     if user["role"] != "superadmin":
         raise HTTPException(status_code=403)
     settings = load_config()
-    effective_token = data.tg_token or settings.get("tg_token", "")
+    effective_token = (data.tg_token or settings.get("tg_token", "")).strip()
+    if effective_token and not _TELEGRAM_TOKEN_RE.fullmatch(effective_token):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid Telegram Bot Token format.",
+        )
     effective_chat_id = (
         data.tg_chat_id if "tg_chat_id" in data.model_fields_set else settings.get("tg_chat_id", "")
     )
@@ -253,6 +264,11 @@ async def test_telegram(
         raise HTTPException(
             status_code=400,
             detail="Please enter both a Bot Token and Chat ID to test Telegram.",
+        )
+    if not _TELEGRAM_TOKEN_RE.fullmatch(token):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid Telegram Bot Token format.",
         )
     try:
         resp = requests.post(
