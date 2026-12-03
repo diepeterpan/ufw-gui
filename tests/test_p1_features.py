@@ -72,6 +72,47 @@ class ActiveConnectionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(third["cached"])
         self.assertEqual(mock_scan.call_count, 2)
 
+    def test_enrich_connections_with_rules_inbound_and_outbound(self):
+        scan = {
+            "scanned_at": "2026-12-03T00:00:00Z",
+            "warnings": [],
+            "rows": [
+                {
+                    "proto": "tcp",
+                    "state": "ESTAB",
+                    "local_address": "192.168.1.10:22",
+                    "local_port": 22,
+                    "peer_address": "192.168.1.50:54321",
+                    "peer_port": 54321,
+                    "process": "sshd(101)",
+                    "pid": 101,
+                    "container": "host",
+                    "is_loopback": False,
+                },
+                {
+                    "proto": "tcp",
+                    "state": "ESTAB",
+                    "local_address": "192.168.1.10:49152",
+                    "local_port": 49152,
+                    "peer_address": "1.1.1.1:443",
+                    "peer_port": 443,
+                    "process": "curl(202)",
+                    "pid": 202,
+                    "container": "host",
+                    "is_loopback": False,
+                },
+            ],
+        }
+        rules = [
+            {"id": "1", "to": "22/tcp", "action": "ALLOW IN", "from": "Anywhere"},
+            {"id": "2", "to": "443/tcp", "action": "ALLOW OUT", "from": "Anywhere"},
+        ]
+        enriched = port_scanner_service.enrich_connections_with_rules(scan, rules)
+        self.assertEqual(enriched["rows"][0]["match_status"], "allow")
+        self.assertEqual(enriched["rows"][0]["matched_rules"][0]["id"], "1")
+        self.assertEqual(enriched["rows"][1]["match_status"], "allow")
+        self.assertEqual(enriched["rows"][1]["matched_rules"][0]["id"], "2")
+
 
 class Ipv6DiagnosticsAndParsingTests(unittest.IsolatedAsyncioTestCase):
     def test_ipv6_diagnostics_warns_when_config_yes_but_kernel_disabled(self):

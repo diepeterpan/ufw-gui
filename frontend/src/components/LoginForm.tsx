@@ -53,6 +53,7 @@ function LoginForm({ onLogin }: LoginProps) {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
             <img src="/favicon.svg" alt="" width={56} height={56} className="brand-logo" />
             <h2 style={{ margin: 0 }}>UFW Administration</h2>
+            <span className="badge">v{__APP_VERSION__}</span>
           </div>
           <span style={{ fontSize: "1.05em", fontWeight: 600, color: "var(--text-muted)" }}>
             {t("login.submit")}

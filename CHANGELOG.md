@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.2
+
+### Added
+- **UFW Rule Matching on Active Connections:** Enriched `GET /api/connections` and `POST /api/connections/refresh` with `matched_rules` and `match_status` (matching `local_port` against inbound/non-`OUT` rules and `peer_port` against `OUT` rules), displaying sortable **UFW Rule** badges, row tinting, and a read-only **Rule Details** modal in **Connections**.
+- **Version Badge on Login Screen:** Added the `v2.4.2` badge next to the title on the login card matching the post-login header styling.
+
 ## 2.4.1
 
 ### Added

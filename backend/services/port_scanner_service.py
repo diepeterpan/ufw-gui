@@ -450,6 +450,53 @@ def enrich_ports_with_rules(
     }
 
 
+def enrich_connections_with_rules(
+    scan_result: dict[str, Any],
+    rules: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Attach UFW rule matches to active connections (local_port for inbound, peer_port for OUT)."""
+    in_rules = [r for r in rules if "OUT" not in str(r.get("action") or "").upper()]
+    out_rules = [r for r in rules if "OUT" in str(r.get("action") or "").upper()]
+
+    enriched_rows: list[dict[str, Any]] = []
+    for row in scan_result.get("rows", []):
+        proto = str(row.get("proto") or "")
+        in_matches, _ = match_rules_to_port(proto, row.get("local_port"), in_rules)
+        out_matches, _ = match_rules_to_port(proto, row.get("peer_port"), out_rules)
+
+        seen: set[tuple[Any, str]] = set()
+        merged: list[dict[str, Any]] = []
+        for m in [*in_matches, *out_matches]:
+            key = (m.get("id"), str(m.get("to") or ""))
+            if key not in seen:
+                seen.add(key)
+                merged.append(m)
+
+        if not merged:
+            match_status = "none"
+        else:
+            actions_upper = [str(m.get("action") or "").upper() for m in merged]
+            match_status = (
+                "allow"
+                if any("ALLOW" in a or "LIMIT" in a for a in actions_upper)
+                else "deny"
+            )
+
+        enriched_rows.append(
+            {
+                **row,
+                "matched_rules": merged,
+                "match_status": match_status,
+            }
+        )
+    return {
+        "scanned_at": scan_result.get("scanned_at"),
+        "cached": scan_result.get("cached", False),
+        "warnings": list(scan_result.get("warnings", [])),
+        "rows": enriched_rows,
+    }
+
+
 async def run_port_scan() -> dict[str, Any]:
     """Execute the live socket + container scan and return un-enriched scan data."""
     warnings: list[str] = []
