@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.1
+
+### Added
+- **Background Task Performance Metrics:** Instrumented `start_log_parser` (`BG_TASK log_parser`) and `start_intrusion_monitor` (`BG_TASK intrusion_monitor`) with `track_background_task` so their execution frequency, elapsed latency, CPU usage, and I/O read/write bytes appear in `/api/admin/metrics` and the `/metrics` UI when `UFW_GUI_ENABLE_METRICS=true`.
+
 ## 2.3.0
 
 ### Added

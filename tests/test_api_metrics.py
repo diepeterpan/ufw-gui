@@ -97,3 +97,17 @@ class ApiMetricsTests(unittest.IsolatedAsyncioTestCase):
                 user={"username": "root", "role": "superadmin"}
             )
             self.assertEqual(reset_res, {"status": "reset"})
+
+    async def test_track_background_task_records_only_when_enabled(self):
+        with patch.dict(os.environ, {"UFW_GUI_ENABLE_METRICS": "false"}, clear=False):
+            async with metrics_service.track_background_task("log_parser"):
+                pass
+        self.assertEqual(metrics_service.get_metrics_snapshot()["total_calls"], 0)
+
+        with patch.dict(os.environ, {"UFW_GUI_ENABLE_METRICS": "true"}, clear=False):
+            async with metrics_service.track_background_task("log_parser"):
+                pass
+        snap = metrics_service.get_metrics_snapshot()
+        self.assertEqual(snap["total_calls"], 1)
+        self.assertEqual(snap["endpoints"][0]["method"], "BG_TASK")
+        self.assertEqual(snap["endpoints"][0]["path"], "log_parser")

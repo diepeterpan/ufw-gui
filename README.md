@@ -203,7 +203,7 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
   "applicationCategory": "SecurityApplication",
   "applicationSubCategory": "FirewallManagement",
   "operatingSystem": "Linux, Ubuntu, Debian, AlmaLinux",
-  "softwareVersion": "2.3.0",
+  "softwareVersion": "2.3.1",
   "keywords": ["ufw", "firewall", "GUI", "Ubuntu", "Debian", "docker", "web-interface", "security", "Linux", "self-hosted"],
   "author": {"@type": "Organization", "name": "diepeterpan", "url": "https://github.com/diepeterpan"},
   "codeRepository": "https://github.com/diepeterpan/ufw-web",
@@ -297,7 +297,7 @@ docker run --rm --network container:ufw-web-test-ui \
 
 ---
 
-## Features & UI Overview (v2.3.0)
+## Features & UI Overview (v2.3.1)
 
 - **Header & Account**:
   - Shield logo/favicon, current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Logs`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).

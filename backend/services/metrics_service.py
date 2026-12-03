@@ -7,6 +7,7 @@ import resource
 import threading
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -200,6 +201,40 @@ def reset_metrics() -> None:
     with _LOCK:
         _ENDPOINTS.clear()
         _RESET_MONOTONIC = time.monotonic()
+
+
+@asynccontextmanager
+async def track_background_task(name: str):
+    """Record elapsed, CPU, and I/O deltas for a background task iteration when metrics are enabled."""
+    if not is_metrics_enabled():
+        yield
+        return
+
+    t0 = time.perf_counter()
+    cpu0, child0, _ = read_cpu_usage()
+    io0 = read_proc_io()
+    status_code = 200
+    try:
+        yield
+    except Exception:
+        status_code = 500
+        raise
+    finally:
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        cpu1, child1, _ = read_cpu_usage()
+        io1 = read_proc_io()
+        record_request(
+            method="BG_TASK",
+            path=name,
+            status_code=status_code,
+            elapsed_ms=elapsed_ms,
+            cpu_ms=(cpu1 - cpu0) * 1000.0,
+            children_cpu_ms=(child1 - child0) * 1000.0,
+            rchar_delta=io1["rchar"] - io0["rchar"],
+            wchar_delta=io1["wchar"] - io0["wchar"],
+            read_bytes_delta=io1["read_bytes"] - io0["read_bytes"],
+            write_bytes_delta=io1["write_bytes"] - io0["write_bytes"],
+        )
 
 
 def get_metrics_snapshot() -> dict:
