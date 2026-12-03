@@ -33,6 +33,11 @@ interface PortsPanelProps {
     warnings?: string[];
     rows?: PortRow[];
   } | null;
+  defaults?: {
+    incoming?: string;
+    outgoing?: string;
+    routed?: string;
+  };
   apps?: string[];
   interfaces?: string[];
   onRefresh: () => Promise<void>;
@@ -75,6 +80,7 @@ function comparePortRows(a: PortRow, b: PortRow, key: SortKey): number {
 
 function PortsPanel({
   portsData,
+  defaults,
   apps = [],
   interfaces = [],
   onRefresh,
@@ -265,13 +271,18 @@ function PortsPanel({
             </thead>
             <tbody>
               {sortedRows.map((row, idx) => {
+                const isDockerProxy = /^docker-proxy\b/i.test(String(row.process || "").trim());
+                const isLoopback = Boolean(row.is_loopback);
                 const rowClass =
-                  row.match_status === "allow"
-                    ? "port-match-allow"
-                    : row.match_status === "deny"
-                      ? "port-match-deny"
-                      : "";
+                  isDockerProxy || isLoopback
+                    ? ""
+                    : row.match_status === "allow"
+                      ? "port-match-allow"
+                      : row.match_status === "deny"
+                        ? "port-match-deny"
+                        : "";
                 const matched = row.matched_rules || [];
+                const defPolicy = defaults?.incoming?.trim().toLowerCase();
 
                 return (
                   <tr key={`${row.proto}-${row.local_address}-${idx}`} className={rowClass || undefined}>
@@ -296,7 +307,21 @@ function PortsPanel({
                     <td>{row.process}</td>
                     <td>{row.container}</td>
                     <td>
-                      {matched.length > 0 ? (
+                      {isDockerProxy ? (
+                        <span
+                          className="badge"
+                          title="Docker bridge-published ports are DNAT'd via Docker's PREROUTING / DOCKER chains and bypass ufw-user-input"
+                        >
+                          Bypasses UFW (Docker NAT)
+                        </span>
+                      ) : isLoopback ? (
+                        <span
+                          className="badge-allow"
+                          title="Loopback sockets (127.0.0.1 / ::1) are not reachable externally and are unconditionally allowed on lo by /etc/ufw/before.rules"
+                        >
+                          Loopback (N/A)
+                        </span>
+                      ) : matched.length > 0 ? (
                         <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
                           {matched.map((m) => {
                             const isAllow =
@@ -315,6 +340,13 @@ function PortsPanel({
                             );
                           })}
                         </div>
+                      ) : defPolicy && ["allow", "deny", "reject"].includes(defPolicy) ? (
+                        <span
+                          className={defPolicy === "allow" ? "badge-allow" : "badge-deny"}
+                          title="No explicit rule matched; governed by UFW default incoming policy"
+                        >
+                          Default: {defPolicy.toUpperCase()}
+                        </span>
                       ) : (
                         <span style={{ color: "var(--text-muted)", fontSize: "0.85em" }}>
                           No matching rule
@@ -322,7 +354,7 @@ function PortsPanel({
                       )}
                     </td>
                     <td>
-                      {matched.length === 0 && row.port != null && (
+                      {!isDockerProxy && !isLoopback && matched.length === 0 && row.port != null && (
                         <div className="rule-actions">
                           <button
                             type="button"

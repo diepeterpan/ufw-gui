@@ -47,6 +47,11 @@ interface ConnectionsPanelProps {
     rows?: ConnectionRow[];
     docker_rows?: DockerConnectionRow[];
   } | null;
+  defaults?: {
+    incoming?: string;
+    outgoing?: string;
+    routed?: string;
+  };
   onRefresh: () => Promise<void>;
 }
 
@@ -60,8 +65,11 @@ type SortKey =
   | "container"
   | "matched";
 
+type DockerSortKey = "proto" | "state" | "client" | "host" | "target" | "container";
+
 function ConnectionsPanel({
   connectionsData,
+  defaults,
   onRefresh,
 }: ConnectionsPanelProps) {
   const [connTab, setConnTab] = useState<"host" | "docker">("host");
@@ -69,6 +77,8 @@ function ConnectionsPanel({
   const [refreshing, setRefreshing] = useState(false);
   const [sortBy, setSortBy] = useState<SortKey>("local");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [dockerSortBy, setDockerSortBy] = useState<DockerSortKey>("host");
+  const [dockerSortDir, setDockerSortDir] = useState<"asc" | "desc">("asc");
   const [selectedRule, setSelectedRule] = useState<MatchedRule | null>(null);
 
   const rows: ConnectionRow[] = connectionsData?.rows || [];
@@ -134,14 +144,49 @@ function ConnectionsPanel({
     });
   }, [rows, needle, sortBy, sortDir]);
 
+  const handleDockerSort = (col: DockerSortKey) => {
+    if (dockerSortBy === col) {
+      setDockerSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setDockerSortBy(col);
+      setDockerSortDir("asc");
+    }
+  };
+
+  const dockerSortIndicator = (col: DockerSortKey) => {
+    if (dockerSortBy !== col) return "";
+    return dockerSortDir === "asc" ? " ▲" : " ▼";
+  };
+
   const filteredDockerRows = useMemo(() => {
-    if (!needle) return dockerRows;
-    return dockerRows.filter((r) =>
-      [r.proto, r.state, r.client_address, r.host_address, r.container_address, r.container]
-        .map((v) => String(v || "").toLowerCase())
-        .some((v) => v.includes(needle))
-    );
-  }, [dockerRows, needle]);
+    const base = needle
+      ? dockerRows.filter((r) =>
+          [r.proto, r.state, r.client_address, r.host_address, r.container_address, r.container]
+            .map((v) => String(v || "").toLowerCase())
+            .some((v) => v.includes(needle))
+        )
+      : dockerRows;
+
+    const dir = dockerSortDir === "asc" ? 1 : -1;
+    return [...base].sort((a, b) => {
+      if (dockerSortBy === "host") {
+        const pa = a.host_port ?? -1;
+        const pb = b.host_port ?? -1;
+        if (pa !== pb) return (pa - pb) * dir;
+        return a.host_address.localeCompare(b.host_address) * dir;
+      }
+      if (dockerSortBy === "target") {
+        const pa = a.container_port ?? -1;
+        const pb = b.container_port ?? -1;
+        if (pa !== pb) return (pa - pb) * dir;
+        return a.container_address.localeCompare(b.container_address) * dir;
+      }
+      if (dockerSortBy === "client") {
+        return a.client_address.localeCompare(b.client_address) * dir;
+      }
+      return String(a[dockerSortBy] || "").localeCompare(String(b[dockerSortBy] || "")) * dir;
+    });
+  }, [dockerRows, needle, dockerSortBy, dockerSortDir]);
 
   const scannedLabel = connectionsData?.scanned_at
     ? new Date(connectionsData.scanned_at).toLocaleString()
@@ -312,9 +357,26 @@ function ConnectionsPanel({
                           );
                         })}
                       </div>
-                    ) : (
-                      <span style={{ color: "var(--text-muted)" }}>No rule</span>
-                    )}
+                    ) : (() => {
+                      const defPolicy = (
+                        r.direction === "in" ? defaults?.incoming : defaults?.outgoing
+                      )
+                        ?.trim()
+                        .toLowerCase();
+                      if (defPolicy && ["allow", "deny", "reject"].includes(defPolicy)) {
+                        return (
+                          <span
+                            className={defPolicy === "allow" ? "badge-allow" : "badge-deny"}
+                            title={`No explicit rule matched; governed by UFW default ${
+                              r.direction === "in" ? "incoming" : "outgoing"
+                            } policy`}
+                          >
+                            Default: {defPolicy.toUpperCase()}
+                          </span>
+                        );
+                      }
+                      return <span style={{ color: "var(--text-muted)" }}>No rule</span>;
+                    })()}
                   </td>
                 </tr>
               );
@@ -334,12 +396,24 @@ function ConnectionsPanel({
         <table className="log-table">
           <thead>
             <tr>
-              <th>Proto</th>
-              <th>State</th>
-              <th>Remote Client</th>
-              <th>Host Published</th>
-              <th>Container Target</th>
-              <th>Container</th>
+              <th onClick={() => handleDockerSort("proto")} style={{ cursor: "pointer" }}>
+                Proto{dockerSortIndicator("proto")}
+              </th>
+              <th onClick={() => handleDockerSort("state")} style={{ cursor: "pointer" }}>
+                State{dockerSortIndicator("state")}
+              </th>
+              <th onClick={() => handleDockerSort("client")} style={{ cursor: "pointer" }}>
+                Remote Client{dockerSortIndicator("client")}
+              </th>
+              <th onClick={() => handleDockerSort("host")} style={{ cursor: "pointer" }}>
+                Host Published{dockerSortIndicator("host")}
+              </th>
+              <th onClick={() => handleDockerSort("target")} style={{ cursor: "pointer" }}>
+                Container Target{dockerSortIndicator("target")}
+              </th>
+              <th onClick={() => handleDockerSort("container")} style={{ cursor: "pointer" }}>
+                Container{dockerSortIndicator("container")}
+              </th>
               <th>Firewall Path</th>
             </tr>
           </thead>

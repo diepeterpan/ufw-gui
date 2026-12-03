@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.4
+
+### Added
+- **Sortable Docker-Proxy Columns:** Made all data columns (**Proto**, **State**, **Remote Client**, **Host Published**, **Container Target**, **Container**) in **Connections → Docker-Proxy** click-toggle sortable with numeric port sorting.
+- **Default Policy & Docker NAT Badges:**
+  - **Connections → Host Connections:** Unmatched connections now display **`Default: ALLOW`** / **`Default: DENY`** / **`Default: REJECT`** based on UFW's default incoming/outgoing policy instead of `"No rule"`.
+  - **Listening:** `docker-proxy` listening ports now display **`Bypasses UFW (Docker NAT)`** and hide **Add Rule**, while other unmatched listening ports display **`Default: DENY/ALLOW/REJECT`** alongside **Add Rule**.
+
 ## 2.4.3
 
 ### Added

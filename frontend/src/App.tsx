@@ -264,6 +264,8 @@ function App() {
       }
 
       if (view === "ports") {
+        const sysRes = await f("/api/system-info")
+        if (!sysRes.__error) setSystemInfo(sysRes)
         const portsRes = await f("/api/ports")
         if (!portsRes.__error) setPortsData(portsRes)
         const appsRes = await f("/api/apps")
@@ -273,6 +275,8 @@ function App() {
       }
 
       if (view === "connections") {
+        const sysRes = await f("/api/system-info")
+        if (!sysRes.__error) setSystemInfo(sysRes)
         const connRes = await f("/api/connections")
         if (!connRes.__error) setConnectionsData(connRes)
       }
@@ -514,6 +518,7 @@ function App() {
         {view === "ports" && (
           <PortsPanel
             portsData={portsData}
+            defaults={systemInfo?.ufw?.defaults}
             apps={apps}
             interfaces={interfaces}
             onRefresh={async () => {
@@ -532,6 +537,7 @@ function App() {
         {view === "connections" && (
           <ConnectionsPanel
             connectionsData={connectionsData}
+            defaults={systemInfo?.ufw?.defaults}
             onRefresh={async () => {
               const res = await fetch("/api/connections/refresh", {
                 method: "POST",
