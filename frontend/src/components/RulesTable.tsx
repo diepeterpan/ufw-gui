@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { en, useI18n, type MessageKey } from "../i18n";
 import { getDeleteRuleLockoutWarnings } from "../utils/lockoutGuard";
 import { useToast } from "./Toast";
@@ -6,6 +6,7 @@ import { useToast } from "./Toast";
 interface RulesTableProps {
   rules: any[];
   rulesHash?: string;
+  authHeaders?: Record<string, string>;
   status?: any;
   defaults?: any;
   diagnostics?: any;
@@ -16,9 +17,22 @@ interface RulesTableProps {
   onDownloadRules?: () => void;
 }
 
+function formatHitBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let val = bytes;
+  let idx = 0;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx += 1;
+  }
+  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
 function RulesTable({
   rules,
   rulesHash = "",
+  authHeaders,
   status,
   defaults,
   diagnostics,
@@ -43,6 +57,31 @@ function RulesTable({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropPosition, setDropPosition] = useState<"above" | "below" | null>(null);
+  const [showHits, setShowHits] = useState(false);
+  const [hitsMap, setHitsMap] = useState<Record<string, { packets: number; bytes: number }>>({});
+  const [hitsLoading, setHitsLoading] = useState(false);
+
+  const fetchHits = useCallback(async () => {
+    if (!authHeaders) return;
+    setHitsLoading(true);
+    try {
+      const res = await fetch("/api/rules/hits", { headers: authHeaders });
+      if (res.ok) {
+        const data = await res.json();
+        setHitsMap(data.hits || {});
+      }
+    } catch {
+      // Non-fatal; keep previous hits
+    } finally {
+      setHitsLoading(false);
+    }
+  }, [authHeaders]);
+
+  useEffect(() => {
+    if (showHits) {
+      fetchHits();
+    }
+  }, [showHits, rulesHash, fetchHits]);
 
   const clearDragState = () => {
     setDraggedId(null);
@@ -133,6 +172,20 @@ function RulesTable({
               Export
             </button>
           )}
+          {authHeaders && (
+            <button
+              type="button"
+              className={showHits ? "btn-primary" : "btn-slate"}
+              onClick={() => setShowHits((prev) => !prev)}
+              title="Toggle per-rule packet & byte hit counters"
+            >
+              {showHits
+                ? hitsLoading && Object.keys(hitsMap).length === 0
+                  ? "Hits..."
+                  : "Hits: On"
+                : "Hits: Off"}
+            </button>
+          )}
         </div>
         <div className="ufw-status-actions" style={{ flexWrap: "wrap" }}>
           <form
@@ -205,6 +258,7 @@ function RulesTable({
               <th>{t("rules.from")}</th>
               <th>Interface</th>
               <th>Log</th>
+              {showHits && <th>Hits</th>}
               <th>Comment</th>
               <th>{t("rules.manage")}</th>
             </tr>
@@ -307,6 +361,13 @@ function RulesTable({
                 <td>{r.from}</td>
                 <td>{formatInterface(r)}</td>
                 <td>{r.log_mode || "-"}</td>
+                {showHits && (
+                  <td>
+                    {hitsMap[idStr]
+                      ? `${hitsMap[idStr].packets} (${formatHitBytes(hitsMap[idStr].bytes)})`
+                      : "0 (0 B)"}
+                  </td>
+                )}
                 <td className="rule-comment">{r.comment || "-"}</td>
                 <td className="rule-actions">
                   <button
@@ -330,7 +391,7 @@ function RulesTable({
             })}
             {filteredRules.length === 0 && (
               <tr>
-                <td colSpan={8} className="empty">
+                <td colSpan={showHits ? 9 : 8} className="empty">
                   {t("rules.empty")}
                 </td>
               </tr>

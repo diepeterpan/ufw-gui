@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import socket
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -471,6 +472,112 @@ async def run_port_scan() -> dict[str, Any]:
         "warnings": warnings,
         "rows": rows,
     }
+
+
+_CONNECTIONS_CACHE_TTL = 10.0
+_connections_cache: dict[str, Any] | None = None
+_connections_cache_ts: float = 0.0
+_connections_lock = asyncio.Lock()
+
+
+def parse_ss_connections_output(
+    output: str,
+    id_to_name: dict[str, str],
+    ip_to_name: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Parse `ss -tupn` non-listening sockets into structured active connection rows."""
+    rows: list[dict[str, Any]] = []
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("Netid"):
+            continue
+        parts = line.split(None, 6)
+        if len(parts) < 6:
+            continue
+        proto = parts[0].lower()
+        state = parts[1]
+        if state.upper() == "LISTEN":
+            continue
+        local_addr = parts[4]
+        peer_addr = parts[5]
+        extra = parts[6] if len(parts) > 6 else ""
+
+        _, local_port, is_loopback = _split_local_address(local_addr)
+        _, peer_port, _ = _split_local_address(peer_addr)
+        pid_match = re.search(r"pid=(\d+)", extra)
+        proc_match = re.search(r'users:\(\("([^"]+)"', extra)
+        pid = int(pid_match.group(1)) if pid_match else None
+        proc = proc_match.group(1) if proc_match else "-"
+
+        if pid is not None:
+            proc_display = f"{proc}({pid})"
+            container = _resolve_container_for_pid(pid, id_to_name, ip_to_name)
+        else:
+            proc_display = proc
+            container = "unknown (no PID)"
+
+        rows.append(
+            {
+                "proto": proto,
+                "state": state,
+                "local_address": local_addr,
+                "local_port": local_port,
+                "peer_address": peer_addr,
+                "peer_port": peer_port,
+                "process": proc_display,
+                "pid": pid,
+                "container": container,
+                "is_loopback": is_loopback,
+            }
+        )
+    return rows
+
+
+async def run_connections_scan() -> dict[str, Any]:
+    """Execute a live `ss -tupn` scan for active/established connections."""
+    warnings: list[str] = []
+    if not shutil.which("ss"):
+        warnings.append("`ss` command (iproute2) is not installed in this environment.")
+        return {
+            "scanned_at": datetime.now(timezone.utc).isoformat(),
+            "warnings": warnings,
+            "rows": [],
+        }
+
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        warnings.append("Backend is not running as root; PIDs and /proc cgroups may be hidden.")
+
+    id_to_name, ip_to_name, runtime_warnings = await _collect_container_mappings()
+    warnings.extend(runtime_warnings)
+    rc, ss_out, ss_err = await _run_cmd(["ss", "-tupn"])
+    if rc != 0:
+        warnings.append(ss_err.strip() or f"`ss -tupn` exited with status {rc}.")
+        rows: list[dict[str, Any]] = []
+    else:
+        rows = parse_ss_connections_output(ss_out, id_to_name, ip_to_name)
+
+    return {
+        "scanned_at": datetime.now(timezone.utc).isoformat(),
+        "warnings": warnings,
+        "rows": rows,
+    }
+
+
+async def get_active_connections(force_refresh: bool = False) -> dict[str, Any]:
+    """Return 10s-cached active connections scan or refresh when expired/forced."""
+    global _connections_cache, _connections_cache_ts
+    async with _connections_lock:
+        now = time.monotonic()
+        if (
+            not force_refresh
+            and _connections_cache is not None
+            and (now - _connections_cache_ts) < _CONNECTIONS_CACHE_TTL
+        ):
+            return {**_connections_cache, "cached": True}
+        fresh = await run_connections_scan()
+        _connections_cache = fresh
+        _connections_cache_ts = time.monotonic()
+        return {**fresh, "cached": False}
 
 
 async def get_listening_ports(force_refresh: bool = False) -> dict[str, Any]:

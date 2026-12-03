@@ -1,4 +1,4 @@
-> **⚠️ WARNING: This software is only partially tested on IPv4 and not on IPv6. Use at your own risk.**
+> **ℹ️ NOTE: Automated tests cover IPv4 and IPv6 rule parsing, validation, and diagnostics, and `scripts/test_ipv6_isolated.sh` verifies IPv6 UFW startup (`IPV6=yes`) in an isolated container; production dual-stack IPv6 traffic environments remain less tested than IPv4. Use at your own risk.**
 
 # 🛡️ UFW Administration (Docker Edition)
 *Modern, secure, and aesthetic network security management for Linux via Docker.*
@@ -203,7 +203,7 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
   "applicationCategory": "SecurityApplication",
   "applicationSubCategory": "FirewallManagement",
   "operatingSystem": "Linux, Ubuntu, Debian, AlmaLinux",
-  "softwareVersion": "2.3.1",
+  "softwareVersion": "2.4.0",
   "keywords": ["ufw", "firewall", "GUI", "Ubuntu", "Debian", "docker", "web-interface", "security", "Linux", "self-hosted"],
   "author": {"@type": "Organization", "name": "diepeterpan", "url": "https://github.com/diepeterpan"},
   "codeRepository": "https://github.com/diepeterpan/ufw-web",
@@ -297,25 +297,28 @@ docker run --rm --network container:ufw-web-test-ui \
 
 ---
 
-## Features & UI Overview (v2.3.1)
+## Features & UI Overview (v2.4.0)
 
 - **Header & Account**:
-  - Shield logo/favicon, current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Logs`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).
-  - Self-hosted **Geist Sans** typography and responsive viewport-scaled table heights.
+  - Shield logo/favicon (clickable for `SuperAdmin` to open `/metrics` in a new tab), current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, a **`⏸ / ▶`** auto-refresh toggle (pauses/resumes 5-second polling and auto-pauses when the browser tab is hidden), and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Logs`, `Listening`, `Connections`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).
+  - Self-hosted **Geist Sans** typography, non-blocking toast notifications for API actions/imports, and responsive viewport-scaled table heights.
 - **Onboarding & Authentication**:
   - First-time setup requires HTTPS, `UFW_GUI_SETUP_TOKEN`, username validation, and a `12–72` character password with **Confirm Password**.
 - **Dashboard**:
   - **Blocked Traffic (Last 24h)** chart with `Min`, `Max`, and `Avg` summary.
   - **Firewall** card (status, version, defaults, logging level, rule count).
-  - **System Diagnostics** card (UFW binary, `/etc/ufw` config, log source).
+  - **System Diagnostics** card (UFW binary, `/etc/ufw` config, IPv6 config/kernel status, `ip6tables` availability, log source).
 - **Configure** (`SuperAdmin` only):
   - **Firewall Control** (`Status:` badge, **Disable/Enable**, and **Reset** with confirmation).
   - **Default Policies** (`Incoming`, `Outgoing`, `Routed` — `Allow`/`Deny`/`Reject` with confirmation and `(Reset: ...)` indicators).
   - **Firewall Logging** level selector (`Off`–`Full`, with confirmation and `(Reset: low)` indicator).
+  - Pre-apply **Lockout Warnings** when enabling UFW or switching default incoming to `Deny`/`Reject` without an `ALLOW` rule for SSH (`22` / `OpenSSH`) or the active Web UI port.
 - **Rules**:
-  - **Rules** table with **Import** (`SuperAdmin` only) / **Export** (`ufw-rules.json`), **Quick Ban IP** (`Deny`), **Add** rule modal, **Interface** column, case-insensitive filtering, drag-and-drop rule reordering, inline **Edit** modal (with **Action** `Allow`/`Deny`/`Reject`/`Limit`, **Direction** `Incoming`/`Outgoing`/`Routed`, **Service** UFW application profiles or **Custom** with **Protocol**, **Source IP**, **Port**, **Destination IP**, **Port**, **Log** `None`/`Log`/`Log All`, **Interface** / **In Interface** & **Out Interface** `Any`/detected/`Custom`, and **Comments**), and **Delete** confirmation.
+  - **Rules** table with **Import** (`SuperAdmin` only) / **Export** (`ufw-rules.json`), **`Hits: Off / Hits: On`** toggle (`GET /api/rules/hits` via `iptables`/`ip6tables`), **Quick Ban IP** (`Deny`), **Add** rule modal, **Interface** column, case-insensitive filtering with **Reset**, drag-and-drop rule reordering, inline **Edit** modal (with **Action** `Allow`/`Deny`/`Reject`/`Limit`, **Direction** `Incoming`/`Outgoing`/`Routed`, **Service** UFW application profiles or **Custom** with **Protocol**, **Source IP**, **Port**, **Destination IP**, **Port**, **Log** `None`/`Log`/`Log All`, **Interface** / **In Interface** & **Out Interface** `Any`/detected/`Custom`, and **Comments**), **Delete** confirmation (with last-rule SSH/UI lockout warnings), and **`rules_hash` / `If-Match` (`409 Conflict`)** optimistic concurrency protection on Edit, Delete, Move, and Import.
 - **Listening** (`Admin` & `SuperAdmin`):
   - Cached `ss -tulpn` + container runtime (`Docker`, `Podman`, `nerdctl`, `crictl`) socket scanner with on-demand **Rescan**, automatic cache invalidation when firewall rules change, row highlighting for matching UFW rules, and a pre-filled **Add Rule** action on unmatched ports.
+- **Connections** (`Admin` & `SuperAdmin`):
+  - 10-second cached active connections view (`ss -tupn`, excluding `LISTEN`) with container PID resolution, sortable columns, case-insensitive filtering with **Reset**, and on-demand **Rescan**.
 - **Logs** (`Admin` & `SuperAdmin`):
   - **Firewall** tab (**Firewall**) showing `rsyslog` or `dmesg` log source, **Events** filter (`Blocks & Rejects`, `Allow & Audit`, `All`), `Filter entries...`, and **Ban IP**.
   - **Audit** tab with case-insensitive filtering.
@@ -336,9 +339,9 @@ To diagnose high CPU, slow endpoints, or excessive polling/I/O in production wit
      - UFW_GUI_ENABLE_METRICS=true
    ```
 2. Log in as a **`SuperAdmin`** user.
-3. Navigate directly to **`/metrics`** in your browser address bar (this page is intentionally omitted from the navigation menu).
+3. Navigate directly to **`/metrics`** in your browser address bar (or click the **Shield logo** in the header; this page is intentionally omitted from the navigation menu).
 
 ### What Is Collected
 - **Process Summary:** Uptime, total API calls, average CPU %, **Self CPU** vs. **Child Subprocess CPU** (`ufw`, `ss`, `docker`, `dmesg`), max RSS memory, and `/proc/self/io` read/write totals.
-- **Per-Endpoint Table:** Call count, **RPM (1m / 5m)**, **Avg / P95 / Max elapsed time (ms)**, **Self CPU (ms)**, **Child CPU (ms)**, **I/O Read / Write bytes**, and `4xx`/`5xx` error counts.
+- **Per-Endpoint & Background Task Table:** Call count, **RPM (1m / 5m)**, **Avg / P95 / Max elapsed time (ms)**, **Self CPU (ms)**, **Child CPU (ms)**, **I/O Read / Write bytes**, and `4xx`/`5xx` error counts for `/api/*` endpoints as well as `BG_TASK log_parser` and `BG_TASK intrusion_monitor`.
 - **Endpoints:** `GET /api/admin/metrics` and `POST /api/admin/metrics/reset` (both require `SuperAdmin` and return `404` when `UFW_GUI_ENABLE_METRICS` is disabled).

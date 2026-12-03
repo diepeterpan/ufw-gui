@@ -164,6 +164,14 @@ function MetricsPanel({ authHeaders, onBack }: MetricsPanelProps) {
                 onChange={(e) => setFilter(e.target.value)}
                 style={{ minWidth: "220px" }}
               />
+              <button
+                type="button"
+                className="btn-slate"
+                disabled={!needle}
+                onClick={() => setFilter("")}
+              >
+                Reset
+              </button>
               <select
                 className="toolbar-control"
                 aria-label="Sort metrics by"

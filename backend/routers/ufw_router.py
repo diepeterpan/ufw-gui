@@ -14,6 +14,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from backend.services.auth_service import get_current_user
 from backend.services.database_service import log_action
 from backend.services.recovery_guard import protect_firewall_mutation
+from backend.services.rule_hits_service import get_rule_hit_counters
 from backend.services.subprocess_service import run_ufw
 from backend.services.system_diagnostics import collect_diagnostics
 from backend.utils.validators import (
@@ -347,6 +348,12 @@ async def get_rules(user=current_user_dependency):
     except OSError as exc:
         logger.warning("Could not read UFW rules (%s).", type(exc).__name__)
         return {"rules": [], "rules_hash": "", "error": "Failed to fetch rules. Check system logs."}
+
+
+@router.get("/rules/hits")
+async def get_rules_hits(user=current_user_dependency):
+    rules_data = await get_rules(user=user)
+    return await get_rule_hit_counters(rules_data.get("rules", []))
 
 
 def _build_ufw_rule_args(

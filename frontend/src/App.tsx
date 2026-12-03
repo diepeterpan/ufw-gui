@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import "./App.css"
 import SetupForm from "./components/SetupForm"
 import LoginForm from "./components/LoginForm"
@@ -7,6 +7,7 @@ import Dashboard from "./components/Dashboard"
 import AdminPanel from "./components/AdminPanel"
 import ConfigurePanel from "./components/ConfigurePanel"
 import PortsPanel from "./components/PortsPanel"
+import ConnectionsPanel from "./components/ConnectionsPanel"
 import SettingsPanel from "./components/SettingsPanel"
 import MetricsPanel from "./components/MetricsPanel"
 import ChangePasswordModal from "./components/ChangePasswordModal"
@@ -47,6 +48,7 @@ function App() {
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [pollingPaused, setPollingPaused] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const fetchInFlightRef = useRef(false)
   const [showUfwNotice, setShowUfwNotice] = useState(false)
   const [systemInfo, setSystemInfo] = useState<any>(null)
 
@@ -65,6 +67,7 @@ function App() {
   const [apiLoading, setApiLoading] = useState(false)
   const [recoveryStatus, setRecoveryStatus] = useState<any>(null)
   const [portsData, setPortsData] = useState<any>(null)
+  const [connectionsData, setConnectionsData] = useState<any>(null)
 
   // Admin state
   const [auditLogs, setAuditLogs] = useState<any[]>([])
@@ -81,7 +84,10 @@ function App() {
     intrusion_threshold_pct: 25,
   })
 
-  const authHeaders = { "Authorization": "Bearer " + token, "Content-Type": "application/json" }
+  const authHeaders = useMemo(
+    () => ({ "Authorization": "Bearer " + token, "Content-Type": "application/json" }),
+    [token]
+  )
 
   const logout = () => {
     if (token) {
@@ -212,7 +218,8 @@ function App() {
   }, [view])
 
   const fetchData = async () => {
-    if (!token || !user) return
+    if (!token || !user || fetchInFlightRef.current) return
+    fetchInFlightRef.current = true
     const f = async (u: string) => {
       const r = await fetch(u, { headers: authHeaders })
       if (r.status === 401) { logout(); return {} }
@@ -223,65 +230,96 @@ function App() {
       return data
     }
     try {
-      setRecoveryStatus(await f("/api/reload/status"))
-      setStatus(await f("/api/status"))
-      setDiagnostics(await f("/api/diagnostics"))
+      const reloadRes = await f("/api/reload/status")
+      if (!reloadRes.__error) setRecoveryStatus(reloadRes)
+      const statusRes = await f("/api/status")
+      if (!statusRes.__error) setStatus(statusRes)
+      const diagRes = await f("/api/diagnostics")
+      if (!diagRes.__error) setDiagnostics(diagRes)
 
       if (view === "dashboard") {
-        setSystemInfo(await f("/api/system-info"))
+        const sysRes = await f("/api/system-info")
+        if (!sysRes.__error) setSystemInfo(sysRes)
         const rulesRes = await f("/api/rules")
-        setRules(rulesRes.rules || [])
-        setRulesHash(rulesRes.rules_hash || "")
+        if (!rulesRes.__error && !rulesRes.error) {
+          setRules(rulesRes.rules || [])
+          setRulesHash(rulesRes.rules_hash || "")
+        }
         const logsRes = await f("/api/logs")
-        setLogSource(logsRes.source || "none")
-        setStats((await f("/api/stats")).hourly || [])
+        if (!logsRes.__error) setLogSource(logsRes.source || "none")
+        const statsRes = await f("/api/stats")
+        if (!statsRes.__error) setStats(statsRes.hourly || [])
       }
 
       if (view === "config") {
         const rulesRes = await f("/api/rules")
-        setRules(rulesRes.rules || [])
-        setRulesHash(rulesRes.rules_hash || "")
-        setApps((await f("/api/apps")).apps || [])
-        setInterfaces((await f("/api/interfaces")).interfaces || [])
+        if (!rulesRes.__error && !rulesRes.error) {
+          setRules(rulesRes.rules || [])
+          setRulesHash(rulesRes.rules_hash || "")
+        }
+        const appsRes = await f("/api/apps")
+        if (!appsRes.__error) setApps(appsRes.apps || [])
+        const ifacesRes = await f("/api/interfaces")
+        if (!ifacesRes.__error) setInterfaces(ifacesRes.interfaces || [])
       }
 
       if (view === "ports") {
-        setPortsData(await f("/api/ports"))
-        setApps((await f("/api/apps")).apps || [])
-        setInterfaces((await f("/api/interfaces")).interfaces || [])
+        const portsRes = await f("/api/ports")
+        if (!portsRes.__error) setPortsData(portsRes)
+        const appsRes = await f("/api/apps")
+        if (!appsRes.__error) setApps(appsRes.apps || [])
+        const ifacesRes = await f("/api/interfaces")
+        if (!ifacesRes.__error) setInterfaces(ifacesRes.interfaces || [])
+      }
+
+      if (view === "connections") {
+        const connRes = await f("/api/connections")
+        if (!connRes.__error) setConnectionsData(connRes)
       }
 
       if (view === "admin") {
-        setAuditLogs((await f("/api/audit-logs")).logs || [])
+        const auditRes = await f("/api/audit-logs")
+        if (!auditRes.__error) setAuditLogs(auditRes.logs || [])
         const logsRes = await f(`/api/logs?event_filter=${encodeURIComponent(logEventFilter)}`)
-        setFwLogs(logsRes.logs || [])
-        setLogSource(logsRes.source || "none")
+        if (!logsRes.__error) {
+          setFwLogs(logsRes.logs || [])
+          setLogSource(logsRes.source || "none")
+        }
       }
 
       if (view === "configure" && user.role === "superadmin") {
-        setSystemInfo(await f("/api/system-info"))
+        const sysRes = await f("/api/system-info")
+        if (!sysRes.__error) setSystemInfo(sysRes)
         const rulesRes = await f("/api/rules")
-        setRules(rulesRes.rules || [])
-        setRulesHash(rulesRes.rules_hash || "")
+        if (!rulesRes.__error && !rulesRes.error) {
+          setRules(rulesRes.rules || [])
+          setRulesHash(rulesRes.rules_hash || "")
+        }
         const logStatus = await f("/api/logging")
-        setLoggingLevel(logStatus.level || "off")
+        if (!logStatus.__error) setLoggingLevel(logStatus.level || "off")
       }
 
       if (view === "settings" && user.role === "superadmin") {
         const uData = await f("/api/users")
-        setUsers(Array.isArray(uData) ? uData : [])
+        if (Array.isArray(uData)) setUsers(uData)
         const settings = await f("/api/settings")
-        setTgConfig({
-          tg_enabled: Boolean(settings.tg_enabled),
-          tg_token: "",
-          tg_chat_id: settings.tg_chat_id || "",
-          tg_token_configured: Boolean(settings.tg_token_configured),
-          notify_audit: settings.notify_audit !== undefined ? Boolean(settings.notify_audit) : true,
-          notify_intrusion: Boolean(settings.notify_intrusion),
-          intrusion_threshold_pct: settings.intrusion_threshold_pct ?? 25,
-        })
+        if (!settings.__error) {
+          setTgConfig({
+            tg_enabled: Boolean(settings.tg_enabled),
+            tg_token: "",
+            tg_chat_id: settings.tg_chat_id || "",
+            tg_token_configured: Boolean(settings.tg_token_configured),
+            notify_audit: settings.notify_audit !== undefined ? Boolean(settings.notify_audit) : true,
+            notify_intrusion: Boolean(settings.notify_intrusion),
+            intrusion_threshold_pct: settings.intrusion_threshold_pct ?? 25,
+          })
+        }
       }
-    } catch (e) { console.error(e) }
+    } catch (e) {
+      console.error(e)
+    } finally {
+      fetchInFlightRef.current = false
+    }
   }
 
   useEffect(() => { checkSetup() }, [])
@@ -289,7 +327,13 @@ function App() {
   useEffect(() => {
     if (token && user) {
       fetchData()
-      if (view === "settings" || view === "metrics" || pollingPaused) return
+      if (
+        view === "settings" ||
+        view === "metrics" ||
+        pollingPaused
+      ) {
+        return
+      }
       const interval = setInterval(() => {
         if (!document.hidden) fetchData()
       }, 5000)
@@ -341,6 +385,7 @@ function App() {
     { id: "config", label: "Rules", superadminOnly: false },
     { id: "admin", label: "Logs", superadminOnly: false },
     { id: "ports", label: "Listening", superadminOnly: false },
+    { id: "connections", label: "Connections", superadminOnly: false },
     { id: "settings", label: t("nav.settings"), superadminOnly: true },
   ].filter((item) => !item.superadminOnly || user?.role === "superadmin")
 
@@ -353,17 +398,21 @@ function App() {
     <div className="container-fluid">
       <header className="glass-card header">
         <div className="brand">
-          <img src="/favicon.svg" alt="" width={56} height={56} className="brand-logo" />
+          <img
+            src="/favicon.svg"
+            alt=""
+            width={56}
+            height={56}
+            className="brand-logo"
+            style={user?.role === "superadmin" ? { cursor: "pointer" } : undefined}
+            onClick={
+              user?.role === "superadmin"
+                ? () => window.open("/metrics", "_blank", "noopener,noreferrer")
+                : undefined
+            }
+          />
           <h1>UFW Administration</h1>
           <span className="badge">v{__APP_VERSION__}</span>
-          <button
-            type="button"
-            className={pollingPaused ? "btn-slate" : "btn-primary"}
-            onClick={() => setPollingPaused((prev) => !prev)}
-            title={pollingPaused ? "Resume auto-refresh" : "Pause auto-refresh"}
-          >
-            {pollingPaused ? "Paused" : "Live"}
-          </button>
           <span className="current-view-pill">{currentViewLabel}</span>
         </div>
         <div className="header-actions">
@@ -372,6 +421,15 @@ function App() {
             Change Password
           </button>
           <button className="btn-logout" onClick={logout}>{t("action.logout")}</button>
+          <button
+            type="button"
+            className={pollingPaused ? "btn-slate" : "hamburger-btn"}
+            onClick={() => setPollingPaused((prev) => !prev)}
+            aria-label={pollingPaused ? "Resume auto-refresh" : "Pause auto-refresh"}
+            title={pollingPaused ? "Paused — click to resume auto-refresh" : "Live — click to pause auto-refresh"}
+          >
+            {pollingPaused ? "▶" : "⏸"}
+          </button>
           <div className="menu-wrapper" ref={menuRef}>
             <button
               type="button"
@@ -443,6 +501,7 @@ function App() {
             diagnostics={diagnostics}
             rules={rules}
             rulesHash={rulesHash}
+            authHeaders={authHeaders}
             defaults={systemInfo?.ufw?.defaults}
             apps={apps}
             interfaces={interfaces}
@@ -466,6 +525,21 @@ function App() {
               }
             }}
             apiAction={apiAction}
+          />
+        )}
+
+        {view === "connections" && (
+          <ConnectionsPanel
+            connectionsData={connectionsData}
+            onRefresh={async () => {
+              const res = await fetch("/api/connections/refresh", {
+                method: "POST",
+                headers: authHeaders,
+              })
+              if (res.ok) {
+                setConnectionsData(await res.json())
+              }
+            }}
           />
         )}
 

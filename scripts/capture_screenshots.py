@@ -28,21 +28,26 @@ def main() -> None:
             user_input.fill(USERNAME)
             pass_input.fill(PASSWORD)
             page.locator(".auth-card button, button[type='submit']").first.click()
-            page.wait_for_load_state("networkidle")
+
+        # Wait for the authenticated Dashboard shell to render
+        menu_btn = page.locator("button.hamburger-btn[aria-label='Menu']")
+        menu_btn.wait_for(state="visible", timeout=10000)
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(500)
 
         # Screenshot 1: Dashboard landing screen
-        page.wait_for_timeout(1000)
         page.screenshot(path=os.path.join(OUT_DIR, "ufw-web-1.png"), full_page=True)
 
         # Navigate to Rules screen via hamburger menu
-        menu_btn = page.locator("button.hamburger-btn")
-        if menu_btn.count() > 0:
-            menu_btn.first.click()
-            page.wait_for_timeout(200)
-        rules_btn = page.locator(".menu-dropdown button, nav.view-nav button", has_text="Rules")
-        if rules_btn.count() > 0:
-            rules_btn.first.click()
-            page.wait_for_timeout(1000)
+        menu_btn.click()
+        rules_btn = page.locator(".menu-dropdown button", has_text="Rules")
+        rules_btn.wait_for(state="visible", timeout=5000)
+        rules_btn.click()
+
+        # Wait until Rules view is actually active and loaded
+        page.locator(".current-view-pill", has_text="Rules").wait_for(state="visible", timeout=5000)
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(500)
         page.screenshot(path=os.path.join(OUT_DIR, "ufw-web-2.png"), full_page=True)
 
         browser.close()

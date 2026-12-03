@@ -7,6 +7,7 @@ interface DashboardProps {
   diagnostics: any;
   rules: any[];
   rulesHash?: string;
+  authHeaders?: Record<string, string>;
   defaults?: any;
   apps?: string[];
   interfaces?: string[];
@@ -101,6 +102,7 @@ function Dashboard({
   diagnostics,
   rules,
   rulesHash = "",
+  authHeaders,
   defaults,
   apps = [],
   interfaces = [],
@@ -161,6 +163,7 @@ function Dashboard({
       <RulesTable
         rules={rules}
         rulesHash={rulesHash}
+        authHeaders={authHeaders}
         status={status}
         defaults={defaults}
         diagnostics={diagnostics}

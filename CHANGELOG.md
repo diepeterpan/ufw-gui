@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.0
+
+### Added
+- **Per-Rule Hit Counters (`Rules`):** Added an on-screen **Show Hits** toggle (OFF by default to avoid extra polling overhead) backed by `GET /api/rules/hits`, parsing live `iptables` / `ip6tables` packet and byte counters per rule.
+- **Active Connections (`Connections`):** Added a dedicated **Connections** menu view (`GET /api/connections`, `POST /api/connections/refresh`) with a 10-second cache TTL, on-screen **Auto: On / Paused** toggle, sortable columns, and container PID resolution (`ss -tupn`).
+- **IPv6 Verification & Diagnostics:** Extended `/api/diagnostics` and **Dashboard** to inspect `/etc/default/ufw` (`IPV6=yes|no`), `/proc/net/if_inet6`, and `ip6tables` availability (warning when `IPV6=yes` conflicts with a disabled kernel IPv6 stack), plus added IPv6 unit tests and `scripts/test_ipv6_isolated.sh`.
+
 ## 2.3.1
 
 ### Added

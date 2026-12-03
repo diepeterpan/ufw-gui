@@ -78,6 +78,10 @@ export const en = {
     "/etc/ufw exists in the container but is not a mount point. Check the volume entry in docker-compose.yml.",
   "diag.net_admin_missing":
     "The container process lacks NET_ADMIN. Add NET_ADMIN under cap_add in docker-compose.yml and recreate the container.",
+  "diag.ipv6_kernel_disabled":
+    "/etc/default/ufw has IPV6=yes, but IPv6 is disabled in the kernel. Enabling UFW may fail unless IPV6=no is set or IPv6 is enabled on the host.",
+  "diag.ip6tables_missing":
+    "/etc/default/ufw has IPV6=yes, but ip6tables is missing from the container image.",
   "diag.unknown": "An integration check failed. Review the server diagnostics.",
   "quick.title": "Quick Actions",
   "quick.port_proto": "Port & Protocol",
