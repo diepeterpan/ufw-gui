@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.0
+
+### Added
+- **Pre-Apply Lockout Guardrails:** Confirmation modals in **Configure** and **Rules** now warn before enabling UFW, setting default incoming policy to `Deny`/`Reject`, or deleting the last incoming `ALLOW` rule covering SSH (`22` / `OpenSSH`) or the active Web UI port.
+- **Optimistic Concurrency Control (`rules_hash` / `If-Match`):** `GET /api/rules` returns a canonical SHA-256 `rules_hash`, and positional rule mutations (`Edit`, `Delete`, `Move`, `Import`) verify `If-Match` under the mutation lock, returning `409 Conflict` and refreshing the table if rules changed on the server.
+- **Non-Blocking Toast Notifications:** Replaced blocking browser `alert()` popups with accessible auto-dismissing toast notifications across API actions and rule imports (while keeping inline validation errors on login/setup/modals).
+- **Live / Paused Polling Toggle:** Added a **Live / Paused** indicator next to the version badge in the header (blue when **Live**) and `visibilitychange` handling so background 5-second polling pauses automatically when the browser tab is hidden.
+- **API Performance Metrics (`SuperAdmin` Only):** Added an env-gated (`UFW_GUI_ENABLE_METRICS=true`) in-memory metrics collector tracking per-endpoint call counts, RPM (`1m` / `5m`), elapsed latency (`avg` / `p95` / `max`), Self CPU vs. Child Subprocess CPU, Linux `/proc/self/io` read/write bytes, and error counts, exposed via `GET /api/admin/metrics`, `POST /api/admin/metrics/reset`, and the hidden `/metrics` UI route.
+
+### Removed
+- Removed the legacy `503` `/api/reload/test`, `/api/reload/confirm`, and `perform_rollback()` stubs (retaining `GET /api/reload/status` for `manual_recovery_required` checks).
+
 ## 2.2.0
 
 ### Added

@@ -21,6 +21,7 @@ services:
       - UFW_GUI_BIND_ADDRESS=${UFW_GUI_BIND_ADDRESS:-127.0.0.1}
       - UFW_GUI_SECRET_KEY=${UFW_GUI_SECRET_KEY:?Set UFW_GUI_SECRET_KEY in .env}
       - UFW_GUI_SETUP_TOKEN=${UFW_GUI_SETUP_TOKEN:-}
+      - UFW_GUI_ENABLE_METRICS=${UFW_GUI_ENABLE_METRICS:-false}
     volumes:
       - ./data:/app/data
       - /etc/ufw:/etc/ufw

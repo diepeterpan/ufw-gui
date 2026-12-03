@@ -1,4 +1,4 @@
-import type { FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { useI18n } from "../i18n"
 
 interface LoginProps {
@@ -7,9 +7,11 @@ interface LoginProps {
 
 function LoginForm({ onLogin }: LoginProps) {
   const { t } = useI18n()
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setErrorMsg(null);
     const formData = new FormData(e.currentTarget);
     const username = formData.get("user") as string;
     const password = formData.get("pass") as string;
@@ -21,18 +23,18 @@ function LoginForm({ onLogin }: LoginProps) {
     try {
       const res = await fetch("/api/auth/login", { method: "POST", body: fd });
       if (!res.ok) {
-        alert(t("login.failed"));
+        setErrorMsg(t("login.failed"));
         return;
       }
 
       const data = await res.json();
       if (typeof data.access_token !== "string" || !data.access_token) {
-        alert(t("login.connection_failed"));
+        setErrorMsg(t("login.connection_failed"));
         return;
       }
       onLogin(data.access_token);
     } catch {
-      alert(t("login.connection_failed"));
+      setErrorMsg(t("login.connection_failed"));
     }
   };
 
@@ -58,6 +60,11 @@ function LoginForm({ onLogin }: LoginProps) {
         </div>
         <input name="user" placeholder={t("login.username")} autoComplete="username" />
         <input name="pass" type="password" placeholder={t("login.password")} autoComplete="current-password" />
+        {errorMsg && (
+          <p className="auth-error" role="alert">
+            {errorMsg}
+          </p>
+        )}
         <button className="btn-reload">{t("login.submit")}</button>
       </form>
     </div>

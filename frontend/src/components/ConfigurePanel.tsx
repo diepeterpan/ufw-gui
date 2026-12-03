@@ -1,9 +1,14 @@
 import { useState } from "react";
 import { en, useI18n, type MessageKey } from "../i18n";
+import {
+  getDefaultPolicyLockoutWarnings,
+  getEnableLockoutWarnings,
+} from "../utils/lockoutGuard";
 
 interface ConfigurePanelProps {
   status: any;
   diagnostics: any;
+  rules?: any[];
   rulesCount?: number;
   loggingLevel?: string;
   defaults?: {
@@ -31,6 +36,7 @@ const VALID_POLICIES = new Set(["allow", "deny", "reject"]);
 function ConfigurePanel({
   status,
   diagnostics,
+  rules = [],
   rulesCount = 0,
   loggingLevel = "off",
   defaults,
@@ -73,6 +79,11 @@ function ConfigurePanel({
     ? t(statusMessageKey)
     : t("ufw.unavailable_default");
 
+  const enableLockoutWarnings = getEnableLockoutWarnings(rules, defaults);
+  const defaultLockoutWarnings = pendingDefault
+    ? getDefaultPolicyLockoutWarnings(pendingDefault.direction, pendingDefault.policy, rules)
+    : [];
+
   return (
     <div className="wide-pane">
       <section className="glass-card">
@@ -95,7 +106,7 @@ function ConfigurePanel({
                 onClick={() => {
                   if (isRunning) {
                     setConfirmDisableOpen(true);
-                  } else if (rulesCount === 0) {
+                  } else if (rulesCount === 0 || enableLockoutWarnings.length > 0) {
                     setConfirmEnableEmptyOpen(true);
                   } else {
                     apiAction("/api/toggle", "POST", { action: "enable" });
@@ -145,7 +156,12 @@ function ConfigurePanel({
               const rawVal = String(defaults?.[direction] || "unknown").toLowerCase();
               const isKnownPolicy = VALID_POLICIES.has(rawVal);
               const selectId = `ufw-default-${direction}`;
-              return (
+              const enableLockoutWarnings = getEnableLockoutWarnings(rules, defaults);
+  const defaultLockoutWarnings = pendingDefault
+    ? getDefaultPolicyLockoutWarnings(pendingDefault.direction, pendingDefault.policy, rules)
+    : [];
+
+  return (
                 <div
                   key={direction}
                   style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}
@@ -274,9 +290,22 @@ function ConfigurePanel({
                 ×
               </button>
             </div>
-            <p className="recovery-alert" role="alert" style={{ marginBottom: "12px" }}>
-              Warning: There are currently <strong>no firewall rules</strong> configured. Enabling UFW with the default incoming deny policy may block SSH and access to this UI.
-            </p>
+            <div className="recovery-alert" role="alert" style={{ marginBottom: "12px" }}>
+              {rulesCount === 0 ? (
+                <span>
+                  Warning: There are currently <strong>no firewall rules</strong> configured. Enabling UFW with the default incoming deny policy may block SSH and access to this UI.
+                </span>
+              ) : (
+                <div>
+                  <strong>Lockout Warning:</strong> Enabling UFW may block remote management access:
+                  <ul style={{ margin: "6px 0 0 18px", padding: 0 }}>
+                    {enableLockoutWarnings.map((w, idx) => (
+                      <li key={idx}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
             <div className="modal-actions">
               <button
                 type="button"
@@ -417,6 +446,16 @@ function ConfigurePanel({
               {pendingDefault.direction === "routed" &&
                 "This updates the default forwarding policy (takes effect when IP forwarding is enabled on the host)."}
             </p>
+            {defaultLockoutWarnings.length > 0 && (
+              <div className="recovery-alert" role="alert" style={{ marginBottom: "12px" }}>
+                <strong>Lockout Warning:</strong>
+                <ul style={{ margin: "6px 0 0 18px", padding: 0 }}>
+                  {defaultLockoutWarnings.map((w, idx) => (
+                    <li key={idx}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="modal-actions">
               <button
                 type="button"

@@ -1,12 +1,16 @@
 import { useRef, useState } from "react";
 import { en, useI18n, type MessageKey } from "../i18n";
+import { getDeleteRuleLockoutWarnings } from "../utils/lockoutGuard";
+import { useToast } from "./Toast";
 
 interface RulesTableProps {
   rules: any[];
+  rulesHash?: string;
   status?: any;
+  defaults?: any;
   diagnostics?: any;
   isSuperadmin?: boolean;
-  apiAction: (url: string, method: string, body?: any) => void;
+  apiAction: (url: string, method: string, body?: any, extraHeaders?: Record<string, string>) => void;
   onEdit: (rule: any) => void;
   onAddRule?: () => void;
   onDownloadRules?: () => void;
@@ -14,7 +18,9 @@ interface RulesTableProps {
 
 function RulesTable({
   rules,
+  rulesHash = "",
   status,
+  defaults,
   diagnostics,
   isSuperadmin = false,
   apiAction,
@@ -23,14 +29,16 @@ function RulesTable({
   onDownloadRules,
 }: RulesTableProps) {
   const { t } = useI18n();
+  const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [pendingImport, setPendingImport] = useState<{ name: string; rules: any[] } | null>(null);
+  const [pendingImport, setPendingImport] = useState<{ name: string; rules: any[]; hash: string } | null>(null);
   const [enableAfterImport, setEnableAfterImport] = useState(false);
   const [banIp, setBanIp] = useState("");
   const isRunning = status?.status === "running";
   const isInactive = status?.status === "inactive";
   const isUnavailable = Boolean(status) && !isRunning && !isInactive;
   const [confirmDeleteRule, setConfirmDeleteRule] = useState<any | null>(null);
+  const [deleteStartHash, setDeleteStartHash] = useState<string>("");
   const [filter, setFilter] = useState("");
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -85,13 +93,13 @@ function RulesTable({
         const parsed = JSON.parse(String(reader.result || "{}"));
         const rulesList = Array.isArray(parsed) ? parsed : parsed.rules;
         if (!Array.isArray(rulesList)) {
-          alert("Invalid rules file: expected a JSON array or { rules: [...] }.");
+          showToast("Invalid rules file: expected a JSON array or { rules: [...] }.", "error");
           return;
         }
         setEnableAfterImport(isRunning);
-        setPendingImport({ name: file.name, rules: rulesList });
+        setPendingImport({ name: file.name, rules: rulesList, hash: rulesHash });
       } catch {
-        alert("Failed to parse JSON file.");
+        showToast("Failed to parse JSON file.", "error");
       }
     };
     reader.readAsText(file);
@@ -242,7 +250,12 @@ function RulesTable({
                     e.preventDefault();
                     const sourceId = draggedId;
                     clearDragState();
-                    apiAction(`/api/rule/${sourceId}/move`, "POST", { target_id: Number(r.id) });
+                    apiAction(
+                      `/api/rule/${sourceId}/move`,
+                      "POST",
+                      { target_id: Number(r.id) },
+                      rulesHash ? { "If-Match": rulesHash } : undefined
+                    );
                   }}
                 >
                   <td>
@@ -304,7 +317,10 @@ function RulesTable({
                   </button>
                   <button
                     className="btn-mini-ban"
-                    onClick={() => setConfirmDeleteRule(r)}
+                    onClick={() => {
+                      setDeleteStartHash(rulesHash);
+                      setConfirmDeleteRule(r);
+                    }}
                   >
                     {t("rules.delete")}
                   </button>
@@ -342,6 +358,25 @@ function RulesTable({
               <strong>{confirmDeleteRule.action}</strong> {confirmDeleteRule.to} from{" "}
               {confirmDeleteRule.from})?
             </p>
+            {(() => {
+              const deleteWarnings = getDeleteRuleLockoutWarnings(
+                confirmDeleteRule,
+                rules,
+                isRunning,
+                defaults
+              );
+              if (deleteWarnings.length === 0) return null;
+              return (
+                <div className="recovery-alert" role="alert" style={{ marginBottom: "12px" }}>
+                  <strong>Lockout Warning:</strong>
+                  <ul style={{ margin: "6px 0 0 18px", padding: 0 }}>
+                    {deleteWarnings.map((w, idx) => (
+                      <li key={idx}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
             <div className="modal-actions">
               <button
                 type="button"
@@ -354,7 +389,12 @@ function RulesTable({
                 type="button"
                 className="btn-warning"
                 onClick={() => {
-                  apiAction("/api/rule/" + confirmDeleteRule.id, "DELETE");
+                  apiAction(
+                    "/api/rule/" + confirmDeleteRule.id,
+                    "DELETE",
+                    undefined,
+                    deleteStartHash ? { "If-Match": deleteStartHash } : undefined
+                  );
                   setConfirmDeleteRule(null);
                 }}
               >
@@ -403,10 +443,15 @@ function RulesTable({
                 type="button"
                 className="btn-warning"
                 onClick={() => {
-                  apiAction("/api/rules/import", "POST", {
-                    rules: pendingImport.rules,
-                    enable_after: enableAfterImport,
-                  });
+                  apiAction(
+                    "/api/rules/import",
+                    "POST",
+                    {
+                      rules: pendingImport.rules,
+                      enable_after: enableAfterImport,
+                    },
+                    pendingImport.hash ? { "If-Match": pendingImport.hash } : undefined
+                  );
                   setPendingImport(null);
                 }}
               >

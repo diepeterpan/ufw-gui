@@ -36,7 +36,7 @@
 - **Telegram Alerts:** Instant notifications of rule changes and intrusion spikes directly to your Telegram.
 
 ### ⚠️ Firewall Recovery Behavior
-- The 60-second test mode and automatic rollback are disabled. `/api/reload/test` and `/api/reload/confirm` return HTTP 503.
+- The 60-second test mode and automatic rollback endpoints (`/api/reload/test` and `/api/reload/confirm`) have been removed.
 - Recovery state has two modes: no marker means `immediate_apply` (not a claim that the current firewall is known-good); any existing, unreadable, corrupt, dangling-link, or uninspectable marker means `manual_recovery_required` and firewall mutations return HTTP 503.
 - The persistent `/app/data` directory and initialized `stats.db` must already exist. Startup validates the existing schema and database integrity but never creates or repairs a database. If ASGI lifespan is disabled, the first HTTP request performs the same validation before serving any endpoint. For a brand-new install only, provision an empty `data/` directory with the explicit one-time `python -m backend.initialize_storage` command below. The bootstrap command refuses any non-empty directory or existing database. If an existing install is missing or has a damaged database, stop and restore/inspect persistent storage—do not bootstrap a replacement.
 - If the first storage validation fails, this process continues to reject requests even if a database later appears. An operator must inspect and restore the correct persistent storage, then restart the app; it will not silently trust a replacement during the failed process lifetime.
@@ -203,7 +203,7 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
   "applicationCategory": "SecurityApplication",
   "applicationSubCategory": "FirewallManagement",
   "operatingSystem": "Linux, Ubuntu, Debian, AlmaLinux",
-  "softwareVersion": "2.2.0",
+  "softwareVersion": "2.3.0",
   "keywords": ["ufw", "firewall", "GUI", "Ubuntu", "Debian", "docker", "web-interface", "security", "Linux", "self-hosted"],
   "author": {"@type": "Organization", "name": "diepeterpan", "url": "https://github.com/diepeterpan"},
   "codeRepository": "https://github.com/diepeterpan/ufw-web",
@@ -297,7 +297,7 @@ docker run --rm --network container:ufw-web-test-ui \
 
 ---
 
-## Features & UI Overview (v2.2.0)
+## Features & UI Overview (v2.3.0)
 
 - **Header & Account**:
   - Shield logo/favicon, current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Logs`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).
@@ -323,3 +323,22 @@ docker run --rm --network container:ufw-web-test-ui \
   - **Users** table (**Username**, **Role**, **Manage**) with **Add** / **Edit** (role `Admin`/`SuperAdmin` & password with confirmation, protecting the last `SuperAdmin`) and **Delete** confirmation (protecting `SuperAdmin` accounts).
   - **Telegram** configuration with global **Enable** toggle, **Save**, and **Test** button.
   - **Notifications** for **Audit** alerts and **Intrusion** spike alerts (`% increase in firewall blocks p/m`).
+
+---
+
+## API Performance Metrics (`SuperAdmin` Only)
+
+To diagnose high CPU, slow endpoints, or excessive polling/I/O in production without external dependencies, you can enable the built-in in-memory metrics collector:
+
+1. Set the environment variable in `.env` or `docker-compose.yml` and restart the container:
+   ```yaml
+   environment:
+     - UFW_GUI_ENABLE_METRICS=true
+   ```
+2. Log in as a **`SuperAdmin`** user.
+3. Navigate directly to **`/metrics`** in your browser address bar (this page is intentionally omitted from the navigation menu).
+
+### What Is Collected
+- **Process Summary:** Uptime, total API calls, average CPU %, **Self CPU** vs. **Child Subprocess CPU** (`ufw`, `ss`, `docker`, `dmesg`), max RSS memory, and `/proc/self/io` read/write totals.
+- **Per-Endpoint Table:** Call count, **RPM (1m / 5m)**, **Avg / P95 / Max elapsed time (ms)**, **Self CPU (ms)**, **Child CPU (ms)**, **I/O Read / Write bytes**, and `4xx`/`5xx` error counts.
+- **Endpoints:** `GET /api/admin/metrics` and `POST /api/admin/metrics/reset` (both require `SuperAdmin` and return `404` when `UFW_GUI_ENABLE_METRICS` is disabled).

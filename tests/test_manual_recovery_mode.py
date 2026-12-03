@@ -57,25 +57,10 @@ class ManualRecoveryModeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(marker.read(), self.marker_bytes)
         self.assertEqual(os.stat(self.marker).st_mode & 0o777, 0o640)
 
-    async def test_test_and_confirm_refuse_without_changing_legacy_evidence(self):
-        for endpoint in (reload_router.reload_test, reload_router.reload_confirm):
-            with self.subTest(endpoint=endpoint.__name__):
-                with self.assertRaises(reload_router.HTTPException) as raised:
-                    await endpoint(user={"username": "admin"})
-                self.assertEqual(raised.exception.status_code, 503)
-                self.assertIn("manual_recovery_required", raised.exception.detail)
-                self.assert_marker_unchanged()
-
-    async def test_test_mode_is_unavailable_even_without_a_marker(self):
-        os.remove(self.marker)
-        with self.assertRaises(reload_router.HTTPException) as raised:
-            await reload_router.reload_test(user={"username": "admin"})
-        self.assertEqual(raised.exception.status_code, 503)
-        self.assertIn("test_mode_unavailable", raised.exception.detail)
-        self.assertFalse(os.path.lexists(self.marker))
-
-    async def test_rollback_entrypoint_is_inert_and_preserves_marker(self):
-        await reload_router.perform_rollback()
+    async def test_legacy_reload_test_and_confirm_endpoints_are_removed(self):
+        self.assertFalse(hasattr(reload_router, "reload_test"))
+        self.assertFalse(hasattr(reload_router, "reload_confirm"))
+        self.assertFalse(hasattr(reload_router, "perform_rollback"))
         self.assert_marker_unchanged()
 
     async def test_startup_does_not_parse_or_restore_any_existing_marker(self):

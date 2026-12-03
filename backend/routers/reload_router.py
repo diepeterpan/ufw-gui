@@ -1,14 +1,11 @@
-"""Recovery-status endpoints; automatic test/rollback mode is disabled."""
+"""Recovery-status endpoint; automatic test/rollback mode is removed."""
 
-import logging
-
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from backend.services.auth_service import get_current_user
 from backend.services.recovery_guard import (
     MANUAL_RECOVERY_REQUIRED,
     has_unresolved_recovery_marker,
-    protect_firewall_mutation,
     recovery_state_lock,
 )
 
@@ -16,8 +13,8 @@ current_user_dependency = Depends(get_current_user)
 
 router = APIRouter(prefix="/api/reload", tags=["Recovery"])
 
-TEST_MODE_UNAVAILABLE = (
-    "test_mode_unavailable: automatic rollback is disabled; firewall changes "
+IMMEDIATE_APPLY_DETAIL = (
+    "immediate_apply: automatic rollback is not enabled; firewall changes "
     "apply immediately and must be verified by the operator."
 )
 
@@ -31,24 +28,5 @@ async def get_recovery_status(user=current_user_dependency):
         "unresolved_marker": unresolved,
         "automatic_rollback": False,
         "firewall_mutations_blocked": unresolved,
-        "detail": MANUAL_RECOVERY_REQUIRED if unresolved else TEST_MODE_UNAVAILABLE,
+        "detail": MANUAL_RECOVERY_REQUIRED if unresolved else IMMEDIATE_APPLY_DETAIL,
     }
-
-
-async def perform_rollback():
-    """Legacy task entrypoint retained as a side-effect-free fail-closed stub."""
-    logging.getLogger(__name__).error(
-        "Automatic firewall rollback is disabled; no files or firewall state were changed."
-    )
-
-
-@router.post("/test")
-@protect_firewall_mutation
-async def reload_test(user=current_user_dependency):
-    raise HTTPException(status_code=503, detail=TEST_MODE_UNAVAILABLE)
-
-
-@router.post("/confirm")
-@protect_firewall_mutation
-async def reload_confirm(user=current_user_dependency):
-    raise HTTPException(status_code=503, detail=TEST_MODE_UNAVAILABLE)

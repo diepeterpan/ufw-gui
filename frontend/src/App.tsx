@@ -8,7 +8,9 @@ import AdminPanel from "./components/AdminPanel"
 import ConfigurePanel from "./components/ConfigurePanel"
 import PortsPanel from "./components/PortsPanel"
 import SettingsPanel from "./components/SettingsPanel"
+import MetricsPanel from "./components/MetricsPanel"
 import ChangePasswordModal from "./components/ChangePasswordModal"
+import { useToast } from "./components/Toast"
 import { useI18n } from "./i18n"
 
 function readAuthToken(): string | null {
@@ -30,13 +32,20 @@ function writeAuthToken(token: string | null): void {
 
 function App() {
   const { t, roleLabel } = useI18n()
+  const { showToast } = useToast()
   const [token, setToken] = useState(readAuthToken)
   const [user, setUser] = useState<any>(null)
   const [setupNeeded, setSetupNeeded] = useState<boolean | null>(null)
   const [storageInitialized, setStorageInitialized] = useState<boolean>(true)
-  const [view, setView] = useState("dashboard")
+  const [view, setView] = useState(() =>
+    typeof window !== "undefined" &&
+    window.location.pathname.replace(/\/+$/, "") === "/metrics"
+      ? "metrics"
+      : "dashboard"
+  )
   const [menuOpen, setMenuOpen] = useState(false)
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
+  const [pollingPaused, setPollingPaused] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const [showUfwNotice, setShowUfwNotice] = useState(false)
   const [systemInfo, setSystemInfo] = useState<any>(null)
@@ -45,6 +54,7 @@ function App() {
   const [status, setStatus] = useState<any>(null)
   const [diagnostics, setDiagnostics] = useState<any>(null)
   const [rules, setRules] = useState<any[]>([])
+  const [rulesHash, setRulesHash] = useState<string>("")
   const [apps, setApps] = useState<string[]>([])
   const [interfaces, setInterfaces] = useState<string[]>([])
   const [fwLogs, setFwLogs] = useState<any[]>([])
@@ -108,12 +118,22 @@ function App() {
     } catch (e) { logout() }
   }
 
-  const apiAction = async (url: string, method: string, body?: any) => {
+  const apiAction = async (
+    url: string,
+    method: string,
+    body?: any,
+    extraHeaders?: Record<string, string>
+  ) => {
     setApiLoading(true)
     try {
-      const res = await fetch(url, { method, headers: authHeaders, body: body ? JSON.stringify(body) : null })
+      const res = await fetch(url, {
+        method,
+        headers: { ...authHeaders, ...(extraHeaders || {}) },
+        body: body ? JSON.stringify(body) : null,
+      })
       if (res.ok) {
         fetchData()
+        showToast("Changes applied.", "success")
         return
       }
 
@@ -131,18 +151,25 @@ function App() {
         })
       }
       if (requiresManualRecovery) {
-        alert(t("app.manual_recovery_body"))
+        showToast(t("app.manual_recovery_body"), "error", 7000)
+      } else if (res.status === 409) {
+        fetchData()
+        showToast(
+          "Firewall rules changed on the server. The list has been refreshed—please review and try again.",
+          "warning",
+          6500
+        )
       } else if (res.status === 400) {
-        alert(t("alert.invalid_request"))
+        showToast(t("alert.invalid_request"), "error")
       } else if (res.status === 403) {
-        alert(t("alert.forbidden"))
+        showToast(t("alert.forbidden"), "error")
       } else if (res.status === 503) {
-        alert(t("alert.unavailable"))
+        showToast(t("alert.unavailable"), "error")
       } else {
-        alert(t("alert.action_failed", { status: res.status }))
+        showToast(t("alert.action_failed", { status: res.status }), "error")
       }
     } catch {
-      alert(t("alert.backend_unreachable"))
+      showToast(t("alert.backend_unreachable"), "error")
     } finally {
       setApiLoading(false)
     }
@@ -202,14 +229,18 @@ function App() {
 
       if (view === "dashboard") {
         setSystemInfo(await f("/api/system-info"))
-        setRules((await f("/api/rules")).rules || [])
+        const rulesRes = await f("/api/rules")
+        setRules(rulesRes.rules || [])
+        setRulesHash(rulesRes.rules_hash || "")
         const logsRes = await f("/api/logs")
         setLogSource(logsRes.source || "none")
         setStats((await f("/api/stats")).hourly || [])
       }
 
       if (view === "config") {
-        setRules((await f("/api/rules")).rules || [])
+        const rulesRes = await f("/api/rules")
+        setRules(rulesRes.rules || [])
+        setRulesHash(rulesRes.rules_hash || "")
         setApps((await f("/api/apps")).apps || [])
         setInterfaces((await f("/api/interfaces")).interfaces || [])
       }
@@ -229,7 +260,9 @@ function App() {
 
       if (view === "configure" && user.role === "superadmin") {
         setSystemInfo(await f("/api/system-info"))
-        setRules((await f("/api/rules")).rules || [])
+        const rulesRes = await f("/api/rules")
+        setRules(rulesRes.rules || [])
+        setRulesHash(rulesRes.rules_hash || "")
         const logStatus = await f("/api/logging")
         setLoggingLevel(logStatus.level || "off")
       }
@@ -256,11 +289,20 @@ function App() {
   useEffect(() => {
     if (token && user) {
       fetchData()
-      if (view === "settings") return
-      const interval = setInterval(fetchData, 5000)
-      return () => clearInterval(interval)
+      if (view === "settings" || view === "metrics" || pollingPaused) return
+      const interval = setInterval(() => {
+        if (!document.hidden) fetchData()
+      }, 5000)
+      const onVisibility = () => {
+        if (!document.hidden) fetchData()
+      }
+      document.addEventListener("visibilitychange", onVisibility)
+      return () => {
+        clearInterval(interval)
+        document.removeEventListener("visibilitychange", onVisibility)
+      }
     }
-  }, [token, user, view, logEventFilter])
+  }, [token, user, view, logEventFilter, pollingPaused])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -303,7 +345,9 @@ function App() {
   ].filter((item) => !item.superadminOnly || user?.role === "superadmin")
 
   const currentViewLabel =
-    navItems.find((item) => item.id === view)?.label || "Dashboard"
+    view === "metrics" && user?.role === "superadmin"
+      ? "Metrics"
+      : navItems.find((item) => item.id === view)?.label || "Dashboard"
 
   return (
     <div className="container-fluid">
@@ -312,6 +356,14 @@ function App() {
           <img src="/favicon.svg" alt="" width={56} height={56} className="brand-logo" />
           <h1>UFW Administration</h1>
           <span className="badge">v{__APP_VERSION__}</span>
+          <button
+            type="button"
+            className={pollingPaused ? "btn-slate" : "btn-primary"}
+            onClick={() => setPollingPaused((prev) => !prev)}
+            title={pollingPaused ? "Resume auto-refresh" : "Pause auto-refresh"}
+          >
+            {pollingPaused ? "Paused" : "Live"}
+          </button>
           <span className="current-view-pill">{currentViewLabel}</span>
         </div>
         <div className="header-actions">
@@ -363,7 +415,7 @@ function App() {
       )}
 
       <main className="dashboard-grid">
-        {view === "dashboard" && (
+        {(view === "dashboard" || (view === "metrics" && user?.role !== "superadmin")) && (
           <OverviewDashboard
             systemInfo={systemInfo}
             diagnostics={diagnostics}
@@ -373,11 +425,25 @@ function App() {
           />
         )}
 
+        {view === "metrics" && user?.role === "superadmin" && (
+          <MetricsPanel
+            authHeaders={authHeaders}
+            onBack={() => {
+              if (window.location.pathname !== "/") {
+                window.history.replaceState(null, "", "/")
+              }
+              setView("dashboard")
+            }}
+          />
+        )}
+
         {view === "config" && (
           <Dashboard
             status={status}
             diagnostics={diagnostics}
             rules={rules}
+            rulesHash={rulesHash}
+            defaults={systemInfo?.ufw?.defaults}
             apps={apps}
             interfaces={interfaces}
             isSuperadmin={user?.role === "superadmin"}
@@ -419,6 +485,7 @@ function App() {
           <ConfigurePanel
             status={status}
             diagnostics={diagnostics}
+            rules={rules}
             rulesCount={rules.length}
             loggingLevel={loggingLevel}
             defaults={systemInfo?.ufw?.defaults}

@@ -6,10 +6,12 @@ interface DashboardProps {
   status: any;
   diagnostics: any;
   rules: any[];
+  rulesHash?: string;
+  defaults?: any;
   apps?: string[];
   interfaces?: string[];
   isSuperadmin?: boolean;
-  apiAction: (url: string, method: string, body?: any) => void;
+  apiAction: (url: string, method: string, body?: any, extraHeaders?: Record<string, string>) => void;
 }
 
 function looksLikeIpOrCidr(token: string): boolean {
@@ -98,6 +100,8 @@ function Dashboard({
   status,
   diagnostics,
   rules,
+  rulesHash = "",
+  defaults,
   apps = [],
   interfaces = [],
   isSuperadmin = false,
@@ -106,11 +110,13 @@ function Dashboard({
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit">("add");
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [editStartHash, setEditStartHash] = useState<string>("");
   const [modalInitialData, setModalInitialData] = useState<RuleFormData | undefined>(undefined);
 
   const openAddModal = () => {
     setModalMode("add");
     setEditingRuleId(null);
+    setEditStartHash("");
     setModalInitialData(undefined);
     setModalOpen(true);
   };
@@ -118,6 +124,7 @@ function Dashboard({
   const openEditModal = (rule: any) => {
     setModalMode("edit");
     setEditingRuleId(String(rule.id));
+    setEditStartHash(rulesHash);
     setModalInitialData(parseRuleToForm(rule));
     setModalOpen(true);
   };
@@ -126,7 +133,12 @@ function Dashboard({
     if (modalMode === "add") {
       apiAction("/api/rule", "POST", data);
     } else if (editingRuleId) {
-      apiAction(`/api/rule/${editingRuleId}`, "PUT", data);
+      apiAction(
+        `/api/rule/${editingRuleId}`,
+        "PUT",
+        data,
+        editStartHash ? { "If-Match": editStartHash } : undefined
+      );
     }
     setModalOpen(false);
   };
@@ -148,7 +160,9 @@ function Dashboard({
     <div className="main-pane main-pane-full">
       <RulesTable
         rules={rules}
+        rulesHash={rulesHash}
         status={status}
+        defaults={defaults}
         diagnostics={diagnostics}
         isSuperadmin={isSuperadmin}
         apiAction={apiAction}

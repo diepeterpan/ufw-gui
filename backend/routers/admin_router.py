@@ -11,6 +11,11 @@ from pydantic import BaseModel, Field
 
 from backend.services.auth_service import get_current_user, hash_password
 from backend.services.database_service import get_audit_logs, log_action
+from backend.services.metrics_service import (
+    get_metrics_snapshot,
+    is_metrics_enabled,
+    reset_metrics,
+)
 from backend.services.filesystem_service import (
     SNAPSHOT_RESTORE_UNAVAILABLE,
     bump_token_version,
@@ -291,6 +296,25 @@ async def test_telegram(
             status_code=502,
             detail="Could not reach Telegram API. Check your network connection.",
         )
+
+
+@router.get("/admin/metrics")
+async def get_api_metrics(user=current_user_dependency):
+    if user["role"] != "superadmin":
+        raise HTTPException(status_code=403)
+    if not is_metrics_enabled():
+        raise HTTPException(status_code=404, detail="Metrics are disabled.")
+    return get_metrics_snapshot()
+
+
+@router.post("/admin/metrics/reset")
+async def reset_api_metrics(user=current_user_dependency):
+    if user["role"] != "superadmin":
+        raise HTTPException(status_code=403)
+    if not is_metrics_enabled():
+        raise HTTPException(status_code=404, detail="Metrics are disabled.")
+    reset_metrics()
+    return {"status": "reset"}
 
 
 

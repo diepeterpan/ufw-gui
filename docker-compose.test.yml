@@ -24,6 +24,7 @@ services:
       - UFW_GUI_SECRET_KEY=5c151e29b8aa8f90eaccad3d64e8de4976afb6dfc3e512c78a49f7cebd5b55c3
       - UFW_GUI_SETUP_TOKEN=300ad0eac9f5094b697068ef2ad9f72f3025327f59f66100ea2c0ef145840d7b
       - FORWARDED_ALLOW_IPS=192.168.224.4
+      - UFW_GUI_ENABLE_METRICS=${UFW_GUI_ENABLE_METRICS:-true}
     volumes:
       - ufw-test-data:/app/data
       - ufw-test-etc:/etc/ufw

@@ -2,12 +2,14 @@
 UFW-WEB - UFW firewall router
 """
 
+import hashlib
+import json
 import logging
 import os
 import re
 import shlex
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from backend.services.auth_service import get_current_user
 from backend.services.database_service import log_action
@@ -262,13 +264,39 @@ def _strip_iface_clause(raw_col: str) -> tuple[str, str]:
     return cleaned, iface
 
 
+def _compute_rules_hash(rules: list[dict]) -> str:
+    canonical = json.dumps(rules, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+async def _verify_expected_rules_hash(if_match: str | None, user) -> None:
+    if not isinstance(if_match, str):
+        return
+    expected = if_match.strip().strip('"')
+    if not expected:
+        return
+    current = await get_rules(user=user)
+    if current.get("rules_hash") != expected:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "rules_conflict: Firewall rules changed on the server since you "
+                "loaded this view. Refresh and try again."
+            ),
+        )
+
+
 @router.get("/rules")
 async def get_rules(user=current_user_dependency):
     try:
         output = await run_ufw("status", "numbered")
         if output.strip().lower() == "status: inactive":
             added_output = await run_ufw("show", "added")
-            return {"rules": _parse_added_rules(added_output)}
+            inactive_rules = _parse_added_rules(added_output)
+            return {
+                "rules": inactive_rules,
+                "rules_hash": _compute_rules_hash(inactive_rules),
+            }
 
         rules = []
         pattern = r"\[\s*(\d+)\]\s+(.*?)\s+(ALLOW IN|DENY IN|REJECT IN|LIMIT IN|ALLOW OUT|DENY OUT|REJECT OUT|LIMIT OUT|ALLOW FWD|DENY FWD|REJECT FWD|LIMIT FWD|ALLOW|DENY|REJECT|LIMIT)\s+(.*)"
@@ -313,12 +341,12 @@ async def get_rules(user=current_user_dependency):
                         "raw": line,
                     }
                 )
-        return {"rules": rules}
+        return {"rules": rules, "rules_hash": _compute_rules_hash(rules)}
     except HTTPException:
         raise
     except OSError as exc:
         logger.warning("Could not read UFW rules (%s).", type(exc).__name__)
-        return {"rules": [], "error": "Failed to fetch rules. Check system logs."}
+        return {"rules": [], "rules_hash": "", "error": "Failed to fetch rules. Check system logs."}
 
 
 def _build_ufw_rule_args(
@@ -565,6 +593,7 @@ async def edit_rule(
     interface: str = Body(""),
     in_interface: str = Body(""),
     out_interface: str = Body(""),
+    if_match: str | None = Header(default=None, alias="If-Match"),
     user=current_user_dependency,
 ):
     if not rule_id.isdigit() or int(rule_id) < 1:
@@ -585,6 +614,7 @@ async def edit_rule(
         in_interface,
         out_interface,
     )
+    await _verify_expected_rules_hash(if_match, user)
     # Delete the old rule first, then insert at the original position (or append if it was last)
     await run_ufw("--force", "delete", rule_id)
     try:
@@ -601,9 +631,14 @@ async def edit_rule(
 
 @router.delete("/rule/{rule_id}")
 @protect_firewall_mutation
-async def delete_rule(rule_id: str, user=current_user_dependency):
+async def delete_rule(
+    rule_id: str,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    user=current_user_dependency,
+):
     if not rule_id.isdigit():
         raise HTTPException(status_code=400, detail="Invalid ID")
+    await _verify_expected_rules_hash(if_match, user)
     res = await run_ufw("--force", "delete", rule_id)
     log_action(user["username"], "DELETE_RULE", f"ID: {rule_id}")
     return {"result": res}
@@ -615,6 +650,7 @@ async def move_rule(
     rule_id: str,
     direction: str | None = Body(None, embed=True),
     target_id: int | None = Body(None, embed=True),
+    if_match: str | None = Header(default=None, alias="If-Match"),
     user=current_user_dependency,
 ):
     if not rule_id.isdigit() or int(rule_id) < 1:
@@ -629,6 +665,15 @@ async def move_rule(
         raise HTTPException(status_code=400, detail="Invalid direction or target_id")
 
     rules_data = await get_rules(user=user)
+    if isinstance(if_match, str) and if_match.strip():
+        if rules_data.get("rules_hash") != if_match.strip().strip('"'):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "rules_conflict: Firewall rules changed on the server since you "
+                    "loaded this view. Refresh and try again."
+                ),
+            )
     rules = rules_data.get("rules", [])
     idx = int(rule_id)
     if idx > len(rules):
@@ -786,10 +831,12 @@ async def export_rules(user=current_user_dependency):
 async def import_rules(
     rules: list[dict] = Body(...),
     enable_after: bool = Body(False),
+    if_match: str | None = Header(default=None, alias="If-Match"),
     user=current_user_dependency,
 ):
     if user.get("role") != "superadmin":
         raise HTTPException(status_code=403, detail="Superadmin access required")
+    await _verify_expected_rules_hash(if_match, user)
     validated_args = [
         _build_ufw_rule_args(
             str(r.get("action", "allow")),

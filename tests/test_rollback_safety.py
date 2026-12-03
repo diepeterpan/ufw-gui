@@ -76,32 +76,18 @@ class RollbackSafetyTests(unittest.TestCase):
     def test_startup_never_clears_a_legacy_marker_after_recovery(self):
         self.test_startup_missing_backup_retains_legacy_state_without_recovery()
 
-    def test_timer_bind_mount_path_is_inert_and_preserves_marker(self):
+    def test_legacy_rollback_entrypoints_are_removed_and_marker_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             create_test_database(directory)
             marker = os.path.join(directory, "state.json")
             original = b"legacy timer marker"
             with open(marker, "wb") as output:
                 output.write(original)
-            with patch.object(filesystem_service, "TEST_STATE_FILE", marker):
-                asyncio.run(reload_router.perform_rollback())
+            self.assertFalse(hasattr(reload_router, "perform_rollback"))
+            self.assertFalse(hasattr(reload_router, "reload_test"))
+            self.assertFalse(hasattr(reload_router, "reload_confirm"))
             with open(marker, "rb") as output:
                 self.assertEqual(output.read(), original)
-
-    def test_test_mode_refuses_before_any_marker_or_firewall_change(self):
-        with tempfile.TemporaryDirectory() as directory:
-            create_test_database(directory)
-            marker = os.path.join(directory, "state.json")
-            with (
-                patch.object(filesystem_service, "TEST_STATE_FILE", marker),
-                patch.object(subprocess_service, "run") as run,
-            ):
-                with self.assertRaises(reload_router.HTTPException) as raised:
-                    asyncio.run(reload_router.reload_test(user={"username": "admin"}))
-            self.assertEqual(raised.exception.status_code, 503)
-            self.assertIn("test_mode_unavailable", raised.exception.detail)
-            run.assert_not_called()
-            self.assertFalse(os.path.lexists(marker))
 
 
 

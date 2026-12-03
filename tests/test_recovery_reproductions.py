@@ -123,7 +123,7 @@ class RecoveryReproductions(unittest.IsolatedAsyncioTestCase):
 
                 firewall_runner.assert_not_called()
 
-    async def test_r1_repeated_test_requests_refuse_before_marker_or_backup_changes(
+    async def test_r1_repeated_status_checks_preserve_marker_and_backup_evidence(
         self,
     ):
         with tempfile.TemporaryDirectory() as directory:
@@ -136,18 +136,18 @@ class RecoveryReproductions(unittest.IsolatedAsyncioTestCase):
             with open(backup, "wb") as evidence:
                 evidence.write(backup_bytes)
 
+            self.assertFalse(hasattr(reload_router, "reload_test"))
             with patch.object(filesystem_service, "TEST_STATE_FILE", marker):
                 for _ in range(2):
-                    with self.assertRaises(reload_router.HTTPException) as raised:
-                        await reload_router.reload_test(user={"username": "test"})
-                    self.assertEqual(raised.exception.status_code, 503)
-                    self.assertIn("test_mode_unavailable", raised.exception.detail)
+                    status = await reload_router.get_recovery_status(user={"username": "test"})
+                    self.assertEqual(status["mode"], "immediate_apply")
+                    self.assertFalse(status["automatic_rollback"])
                     self.assertFalse(os.path.lexists(marker))
                     self.assertEqual(os.listdir(backup_dir), ["test_rollback_config"])
                     with open(backup, "rb") as evidence:
                         self.assertEqual(evidence.read(), backup_bytes)
 
-    async def test_r2_confirm_preserves_marker_without_scheduling_recovery(self):
+    async def test_r2_status_check_preserves_marker_without_scheduling_recovery(self):
         with tempfile.TemporaryDirectory() as directory:
             create_test_database(directory)
             marker = os.path.join(directory, "test_state.json")
@@ -156,14 +156,14 @@ class RecoveryReproductions(unittest.IsolatedAsyncioTestCase):
                 evidence.write(marker_bytes)
             os.chmod(marker, 0o600)
 
+            self.assertFalse(hasattr(reload_router, "reload_confirm"))
             with (
                 patch.object(filesystem_service, "TEST_STATE_FILE", marker),
                 patch.object(asyncio, "create_task") as create_task,
             ):
-                with self.assertRaises(reload_router.HTTPException) as raised:
-                    await reload_router.reload_confirm(user={"username": "test"})
-                self.assertEqual(raised.exception.status_code, 503)
-                self.assertIn("manual_recovery_required", raised.exception.detail)
+                status = await reload_router.get_recovery_status(user={"username": "test"})
+                self.assertEqual(status["mode"], "manual_recovery_required")
+                self.assertTrue(status["firewall_mutations_blocked"])
                 create_task.assert_not_called()
 
             with open(marker, "rb") as evidence:
