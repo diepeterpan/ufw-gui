@@ -384,7 +384,7 @@ function ConnectionsPanel({
             {filteredRows.length === 0 && (
               <tr>
                 <td colSpan={8} className="empty">
-                  No active connections found.
+                  {connectionsData ? "No active connections found." : "Loading active connections..."}
                 </td>
               </tr>
             )}
@@ -434,7 +434,9 @@ function ConnectionsPanel({
             {filteredDockerRows.length === 0 && (
               <tr>
                 <td colSpan={7} className="empty">
-                  No active Docker-Proxy / NAT connections found.
+                  {connectionsData
+                    ? "No active Docker-Proxy / NAT connections found."
+                    : "Loading Docker-Proxy / NAT connections..."}
                 </td>
               </tr>
             )}
