@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
+import type { AliasItem } from "./AliasesPanel";
 
 export interface RuleFormData {
   action: string;
@@ -9,6 +10,8 @@ export interface RuleFormData {
   src_ip: string;
   src_port: string;
   dst_ip: string;
+  src_alias?: string;
+  dst_alias?: string;
   interface: string;
   in_interface: string;
   out_interface: string;
@@ -24,6 +27,7 @@ interface RuleModalProps {
   initialData?: RuleFormData;
   apps?: string[];
   interfaces?: string[];
+  aliases?: AliasItem[];
   onClose: () => void;
   onSubmit: (data: RuleFormData) => void;
 }
@@ -36,6 +40,8 @@ const DEFAULT_FORM: RuleFormData = {
   src_ip: "",
   src_port: "",
   dst_ip: "",
+  src_alias: "",
+  dst_alias: "",
   interface: "",
   in_interface: "",
   out_interface: "",
@@ -44,6 +50,22 @@ const DEFAULT_FORM: RuleFormData = {
   direction: "in",
   log_mode: "",
 };
+
+const ALIAS_TAG_RE = /\[(?:(?:src|dst)-)?alias:[A-Za-z0-9_-]{1,32}\]/;
+const ALIAS_TAGS_GLOBAL_RE = /\[(?:(?:src|dst)-)?alias:[A-Za-z0-9_-]{1,32}\]\s*/g;
+
+function formatCommentWithAliases(
+  rawComment: string,
+  srcAlias?: string,
+  dstAlias?: string
+): string {
+  const base = String(rawComment || "").replace(ALIAS_TAGS_GLOBAL_RE, "").trim();
+  const tags: string[] = [];
+  if (srcAlias) tags.push(`[src-alias:${srcAlias}]`);
+  if (dstAlias) tags.push(`[dst-alias:${dstAlias}]`);
+  if (tags.length === 0) return base;
+  return base ? `${tags.join(" ")} ${base}`.slice(0, 255) : tags.join(" ");
+}
 
 function isValidInterfaceClient(iface: string): boolean {
   if (!iface) return true;
@@ -106,6 +128,8 @@ function validateRuleForm(form: RuleFormData): string | null {
   const srcIp = form.src_ip.trim();
   const srcPort = form.src_port.trim();
   const dstIp = form.dst_ip.trim();
+  const srcAlias = (form.src_alias || "").trim();
+  const dstAlias = (form.dst_alias || "").trim();
   const iface = form.interface.trim();
   const inIface = form.in_interface.trim();
   const outIface = form.out_interface.trim();
@@ -129,13 +153,13 @@ function validateRuleForm(form: RuleFormData): string | null {
   ) {
     return "Invalid Interface (use 1-15 letters, numbers, or _ . : -; 'lo' is not allowed).";
   }
-  if (!app && !port && !srcPort && !srcIp && !dstIp && !hasIface) {
-    return "Specify a Service, Source/Destination IP, Source/Destination Port, or Interface.";
+  if (!app && !port && !srcPort && !srcIp && !dstIp && !srcAlias && !dstAlias && !hasIface) {
+    return "Specify a Service, Source/Destination IP/Alias, Source/Destination Port, or Interface.";
   }
-  if (!isValidIpOrCidrClient(srcIp)) {
+  if (!srcAlias && !isValidIpOrCidrClient(srcIp)) {
     return "Invalid Source IP/CIDR (e.g. 192.168.1.5 or 10.0.0.0/24).";
   }
-  if (!isValidIpOrCidrClient(dstIp)) {
+  if (!dstAlias && !isValidIpOrCidrClient(dstIp)) {
     return "Invalid Destination IP/CIDR (e.g. 192.168.1.5 or 10.0.0.0/24).";
   }
 
@@ -159,11 +183,14 @@ function RuleModal({
   initialData,
   apps = [],
   interfaces = [],
+  aliases = [],
   onClose,
   onSubmit,
 }: RuleModalProps) {
   const { t } = useI18n();
   const [form, setForm] = useState<RuleFormData>(DEFAULT_FORM);
+  const [srcMode, setSrcMode] = useState<"ip" | "alias">("ip");
+  const [dstMode, setDstMode] = useState<"ip" | "alias">("ip");
   const [customIfaces, setCustomIfaces] = useState<{
     interface: boolean;
     in_interface: boolean;
@@ -174,7 +201,9 @@ function RuleModal({
   useEffect(() => {
     if (isOpen) {
       const next = initialData ?? DEFAULT_FORM;
-      setForm(next);
+      setForm({ ...next, src_alias: next.src_alias || "", dst_alias: next.dst_alias || "" });
+      setSrcMode(next.src_alias ? "alias" : "ip");
+      setDstMode(next.dst_alias ? "alias" : "ip");
       setCustomIfaces({
         interface: Boolean(next.interface && !interfaces.includes(next.interface)),
         in_interface: Boolean(next.in_interface && !interfaces.includes(next.in_interface)),
@@ -186,6 +215,10 @@ function RuleModal({
   }, [isOpen, initialData]);
 
   if (!isOpen) return null;
+
+  const isCommentLocked =
+    ALIAS_TAG_RE.test(form.comment || "") ||
+    Boolean((form.src_alias || "").trim() || (form.dst_alias || "").trim());
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -352,15 +385,70 @@ function RuleModal({
               gridTemplateColumns: form.app ? "1fr" : "5fr 3fr",
               gap: "8px",
               marginTop: "7px",
+              alignItems: "end",
             }}
           >
             <div className="add-form-col">
-              <label>Source IP (optional)</label>
-              <input
-                value={form.src_ip}
-                onChange={(e) => setForm({ ...form, src_ip: e.target.value })}
-                placeholder="Any (e.g. 192.168.1.0/24)"
-              />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                <label>{srcMode === "alias" ? "Source Alias" : "Source IP (optional)"}</label>
+                {aliases.length > 0 && (
+                  <span style={{ display: "inline-flex", gap: "4px", fontSize: "0.75em" }}>
+                    <button
+                      type="button"
+                      className={srcMode === "ip" ? "btn-primary" : "btn-slate"}
+                      style={{ height: "18px", lineHeight: 1, padding: "0 6px", fontSize: "0.95em" }}
+                      onClick={() => {
+                        setSrcMode("ip");
+                        setForm({
+                          ...form,
+                          src_alias: "",
+                          comment: formatCommentWithAliases(form.comment, "", form.dst_alias),
+                        });
+                      }}
+                    >
+                      IP
+                    </button>
+                    <button
+                      type="button"
+                      className={srcMode === "alias" ? "btn-primary" : "btn-slate"}
+                      style={{ height: "18px", lineHeight: 1, padding: "0 6px", fontSize: "0.95em" }}
+                      onClick={() => {
+                        setSrcMode("alias");
+                        setForm({ ...form, src_ip: "" });
+                      }}
+                    >
+                      Alias
+                    </button>
+                  </span>
+                )}
+              </div>
+              {srcMode === "alias" ? (
+                <select
+                  value={form.src_alias || ""}
+                  onChange={(e) => {
+                    const nextAlias = e.target.value;
+                    setForm({
+                      ...form,
+                      src_alias: nextAlias,
+                      src_ip: "",
+                      comment: formatCommentWithAliases(form.comment, nextAlias, form.dst_alias),
+                    });
+                  }}
+                >
+                  <option value="">-- Select Alias --</option>
+                  {aliases.map((a) => (
+                    <option key={a.name} value={a.name}>
+                      {a.name} ({a.entries.length} {a.entries.length === 1 ? "entry" : "entries"})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  value={form.src_ip}
+                  onChange={(e) => setForm({ ...form, src_ip: e.target.value })}
+                  placeholder="Any (e.g. 192.168.1.0/24)"
+                />
+              )}
             </div>
 
             {!form.app && (
@@ -381,15 +469,70 @@ function RuleModal({
               gridTemplateColumns: form.app ? "1fr" : "5fr 3fr",
               gap: "8px",
               marginTop: "7px",
+              alignItems: "end",
             }}
           >
             <div className="add-form-col">
-              <label>Destination IP (optional)</label>
-              <input
-                value={form.dst_ip}
-                onChange={(e) => setForm({ ...form, dst_ip: e.target.value })}
-                placeholder="Any (e.g. 10.0.0.5)"
-              />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                <label>{dstMode === "alias" ? "Destination Alias" : "Destination IP (optional)"}</label>
+                {aliases.length > 0 && (
+                  <span style={{ display: "inline-flex", gap: "4px", fontSize: "0.75em" }}>
+                    <button
+                      type="button"
+                      className={dstMode === "ip" ? "btn-primary" : "btn-slate"}
+                      style={{ height: "18px", lineHeight: 1, padding: "0 6px", fontSize: "0.95em" }}
+                      onClick={() => {
+                        setDstMode("ip");
+                        setForm({
+                          ...form,
+                          dst_alias: "",
+                          comment: formatCommentWithAliases(form.comment, form.src_alias, ""),
+                        });
+                      }}
+                    >
+                      IP
+                    </button>
+                    <button
+                      type="button"
+                      className={dstMode === "alias" ? "btn-primary" : "btn-slate"}
+                      style={{ height: "18px", lineHeight: 1, padding: "0 6px", fontSize: "0.95em" }}
+                      onClick={() => {
+                        setDstMode("alias");
+                        setForm({ ...form, dst_ip: "" });
+                      }}
+                    >
+                      Alias
+                    </button>
+                  </span>
+                )}
+              </div>
+              {dstMode === "alias" ? (
+                <select
+                  value={form.dst_alias || ""}
+                  onChange={(e) => {
+                    const nextAlias = e.target.value;
+                    setForm({
+                      ...form,
+                      dst_alias: nextAlias,
+                      dst_ip: "",
+                      comment: formatCommentWithAliases(form.comment, form.src_alias, nextAlias),
+                    });
+                  }}
+                >
+                  <option value="">-- Select Alias --</option>
+                  {aliases.map((a) => (
+                    <option key={a.name} value={a.name}>
+                      {a.name} ({a.entries.length} {a.entries.length === 1 ? "entry" : "entries"})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  value={form.dst_ip}
+                  onChange={(e) => setForm({ ...form, dst_ip: e.target.value })}
+                  placeholder="Any (e.g. 10.0.0.5)"
+                />
+              )}
             </div>
 
             {!form.app && (
@@ -431,10 +574,18 @@ function RuleModal({
           <label style={{ marginTop: "7px" }}>Comment (optional)</label>
           <input
             value={form.comment}
-            onChange={(e) => setForm({ ...form, comment: e.target.value })}
+            readOnly={isCommentLocked}
+            onChange={(e) => {
+              if (!isCommentLocked) setForm({ ...form, comment: e.target.value });
+            }}
             placeholder="Optional description (e.g. SSH)"
             maxLength={255}
           />
+          {isCommentLocked && (
+            <span style={{ fontSize: "0.8em", color: "var(--text-muted)" }}>
+              Managed by alias tag — comment is locked to preserve sync tracking.
+            </span>
+          )}
 
           <div className="modal-actions">
             <button type="button" className="btn-slate" onClick={onClose}>

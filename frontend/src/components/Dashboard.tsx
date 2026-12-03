@@ -1,6 +1,7 @@
 import { useState } from "react";
 import RulesTable from "./RulesTable";
 import RuleModal, { type RuleFormData } from "./RuleModal";
+import type { AliasItem } from "./AliasesPanel";
 
 interface DashboardProps {
   status: any;
@@ -11,6 +12,7 @@ interface DashboardProps {
   defaults?: any;
   apps?: string[];
   interfaces?: string[];
+  aliases?: AliasItem[];
   isSuperadmin?: boolean;
   apiAction: (url: string, method: string, body?: any, extraHeaders?: Record<string, string>) => void;
 }
@@ -76,15 +78,31 @@ function parseRuleToForm(rule: any): RuleFormData {
   const fromParsed = parseEndpoint(rule.from, false);
   const toParsed = parseEndpoint(rule.to, true);
   const proto = toParsed.proto || fromParsed.proto;
+  const commentText = String(rule.comment || "");
+  const srcTagMatch = /\[src-alias:([A-Za-z0-9_-]{1,32})\]/.exec(commentText);
+  const dstTagMatch = /\[dst-alias:([A-Za-z0-9_-]{1,32})\]/.exec(commentText);
+  const legacyTagMatch = /\[alias:([A-Za-z0-9_-]{1,32})\]/.exec(commentText);
+
+  let srcAlias = srcTagMatch ? srcTagMatch[1] : "";
+  let dstAlias = dstTagMatch ? dstTagMatch[1] : "";
+  if (!srcAlias && !dstAlias && legacyTagMatch) {
+    if (direction === "out" && !fromParsed.ip && toParsed.ip) {
+      dstAlias = legacyTagMatch[1];
+    } else {
+      srcAlias = legacyTagMatch[1];
+    }
+  }
 
   return {
     action,
     port: toParsed.port,
     proto,
     ip: direction === "out" ? toParsed.ip : fromParsed.ip,
-    src_ip: fromParsed.ip,
+    src_ip: srcAlias ? "" : fromParsed.ip,
     src_port: fromParsed.port,
-    dst_ip: toParsed.ip,
+    dst_ip: dstAlias ? "" : toParsed.ip,
+    src_alias: srcAlias,
+    dst_alias: dstAlias,
     interface: rule.interface || "",
     in_interface:
       rule.in_interface || (direction === "in" ? rule.interface || "" : ""),
@@ -106,6 +124,7 @@ function Dashboard({
   defaults,
   apps = [],
   interfaces = [],
+  aliases = [],
   isSuperadmin = false,
   apiAction,
 }: DashboardProps) {
@@ -180,6 +199,7 @@ function Dashboard({
         initialData={modalInitialData}
         apps={apps}
         interfaces={interfaces}
+        aliases={aliases}
         onClose={() => setModalOpen(false)}
         onSubmit={handleModalSubmit}
       />

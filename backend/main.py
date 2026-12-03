@@ -18,6 +18,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 
 from backend.routers.admin_router import router as admin_router
+from backend.routers.aliases_router import router as aliases_router
 
 # --- Import Routers ---
 from backend.routers.auth_router import router as auth_router
@@ -165,7 +166,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="UFW-WEB API",
     description="Modern firewall management for Linux via Docker",
-    version="2.4.4",
+    version="2.5.0",
     lifespan=lifespan,
 )
 app.state.storage_validation_lock = asyncio.Lock()
@@ -290,6 +291,7 @@ app.include_router(ufw_router)
 app.include_router(ports_router)
 app.include_router(logs_router)
 app.include_router(admin_router)
+app.include_router(aliases_router)
 app.include_router(reload_router)
 
 register_known_routes(

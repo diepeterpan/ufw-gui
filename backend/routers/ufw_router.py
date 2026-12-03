@@ -11,6 +11,7 @@ import shlex
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
+from backend.services.aliases_service import attach_alias_tags, get_alias
 from backend.services.auth_service import get_current_user
 from backend.services.database_service import log_action
 from backend.services.recovery_guard import protect_firewall_mutation
@@ -538,6 +539,70 @@ def _build_ufw_rule_args(
     return args
 
 
+def _expand_alias_rule_args(
+    *,
+    action: str,
+    port: str,
+    proto: str,
+    comment: str,
+    app: str,
+    direction: str,
+    log_mode: str,
+    src_ip: str,
+    src_port: str,
+    dst_ip: str,
+    interface: str,
+    in_interface: str,
+    out_interface: str,
+    src_alias: str,
+    dst_alias: str,
+) -> list[list[str]]:
+    src_entries = [src_ip]
+    dst_entries = [dst_ip]
+    tagged_comment = comment if isinstance(comment, str) else ""
+
+    if src_alias:
+        alias_obj = get_alias(src_alias)
+        if alias_obj is None:
+            raise HTTPException(status_code=404, detail=f"Alias '{src_alias}' not found.")
+        src_entries = alias_obj["entries"]
+
+    if dst_alias:
+        alias_obj = get_alias(dst_alias)
+        if alias_obj is None:
+            raise HTTPException(status_code=404, detail=f"Alias '{dst_alias}' not found.")
+        dst_entries = alias_obj["entries"]
+
+    tagged_comment = attach_alias_tags(tagged_comment, src_alias=src_alias, dst_alias=dst_alias)
+
+    if len(src_entries) * len(dst_entries) > 200:
+        raise HTTPException(
+            status_code=400,
+            detail="Expanded alias combination exceeds maximum of 200 rules.",
+        )
+
+    return [
+        _build_ufw_rule_args(
+            action,
+            port,
+            proto,
+            d_entry if direction == "out" else s_entry,
+            tagged_comment,
+            app,
+            direction,
+            log_mode,
+            s_entry,
+            src_port,
+            d_entry,
+            interface,
+            in_interface,
+            out_interface,
+        )
+        for s_entry in src_entries
+        for d_entry in dst_entries
+    ]
+
+
 @router.post("/rule")
 @protect_firewall_mutation
 async def add_rule(
@@ -555,8 +620,39 @@ async def add_rule(
     interface: str = Body(""),
     in_interface: str = Body(""),
     out_interface: str = Body(""),
+    src_alias: str = Body(""),
+    dst_alias: str = Body(""),
     user=current_user_dependency,
 ):
+    clean_src_alias = src_alias.strip() if isinstance(src_alias, str) else ""
+    clean_dst_alias = dst_alias.strip() if isinstance(dst_alias, str) else ""
+
+    if clean_src_alias or clean_dst_alias:
+        args_batch = _expand_alias_rule_args(
+            action=action,
+            port=port,
+            proto=proto,
+            comment=comment if isinstance(comment, str) else "",
+            app=app,
+            direction=direction,
+            log_mode=log_mode,
+            src_ip=src_ip,
+            src_port=src_port,
+            dst_ip=dst_ip,
+            interface=interface,
+            in_interface=in_interface,
+            out_interface=out_interface,
+            src_alias=clean_src_alias,
+            dst_alias=clean_dst_alias,
+        )
+        results = [await run_ufw(*batch_args) for batch_args in args_batch]
+        log_action(
+            user["username"],
+            "ADD_RULE",
+            f"Action: {action}, Target: {port if isinstance(port, str) else ''}, SrcAlias: {clean_src_alias}, DstAlias: {clean_dst_alias}, Count: {len(results)}",
+        )
+        return {"result": results[-1] if results else "", "expanded_count": len(results)}
+
     args = _build_ufw_rule_args(
         action,
         port,
@@ -600,11 +696,49 @@ async def edit_rule(
     interface: str = Body(""),
     in_interface: str = Body(""),
     out_interface: str = Body(""),
+    src_alias: str = Body(""),
+    dst_alias: str = Body(""),
     if_match: str | None = Header(default=None, alias="If-Match"),
     user=current_user_dependency,
 ):
     if not rule_id.isdigit() or int(rule_id) < 1:
         raise HTTPException(status_code=400, detail="Invalid ID")
+    clean_src_alias = src_alias.strip() if isinstance(src_alias, str) else ""
+    clean_dst_alias = dst_alias.strip() if isinstance(dst_alias, str) else ""
+
+    if clean_src_alias or clean_dst_alias:
+        args_batch = _expand_alias_rule_args(
+            action=action,
+            port=port,
+            proto=proto,
+            comment=comment if isinstance(comment, str) else "",
+            app=app,
+            direction=direction,
+            log_mode=log_mode,
+            src_ip=src_ip,
+            src_port=src_port,
+            dst_ip=dst_ip,
+            interface=interface,
+            in_interface=in_interface,
+            out_interface=out_interface,
+            src_alias=clean_src_alias,
+            dst_alias=clean_dst_alias,
+        )
+        await _verify_expected_rules_hash(if_match, user)
+        await run_ufw("--force", "delete", rule_id)
+        results = []
+        for idx, batch_args in enumerate(args_batch):
+            try:
+                results.append(await run_ufw("insert", str(int(rule_id) + idx), *batch_args))
+            except HTTPException:
+                results.append(await run_ufw(*batch_args))
+        log_action(
+            user["username"],
+            "EDIT_RULE",
+            f"ID: {rule_id}, Action: {action}, Target: {port if isinstance(port, str) else ''}, SrcAlias: {clean_src_alias}, DstAlias: {clean_dst_alias}, Count: {len(results)}",
+        )
+        return {"result": results[-1] if results else "", "expanded_count": len(results)}
+
     args = _build_ufw_rule_args(
         action,
         port,

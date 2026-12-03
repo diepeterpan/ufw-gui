@@ -8,6 +8,7 @@ import AdminPanel from "./components/AdminPanel"
 import ConfigurePanel from "./components/ConfigurePanel"
 import PortsPanel from "./components/PortsPanel"
 import ConnectionsPanel from "./components/ConnectionsPanel"
+import AliasesPanel, { type AliasItem } from "./components/AliasesPanel"
 import SettingsPanel from "./components/SettingsPanel"
 import MetricsPanel from "./components/MetricsPanel"
 import ChangePasswordModal from "./components/ChangePasswordModal"
@@ -59,6 +60,7 @@ function App() {
   const [rulesHash, setRulesHash] = useState<string>("")
   const [apps, setApps] = useState<string[]>([])
   const [interfaces, setInterfaces] = useState<string[]>([])
+  const [aliases, setAliases] = useState<AliasItem[]>([])
   const [fwLogs, setFwLogs] = useState<any[]>([])
   const [logSource, setLogSource] = useState<string>("none")
   const [loggingLevel, setLoggingLevel] = useState<string>("off")
@@ -261,6 +263,22 @@ function App() {
         if (!appsRes.__error) setApps(appsRes.apps || [])
         const ifacesRes = await f("/api/interfaces")
         if (!ifacesRes.__error) setInterfaces(ifacesRes.interfaces || [])
+        const aliasesRes = await f("/api/aliases")
+        if (!aliasesRes.__error && Array.isArray(aliasesRes.aliases)) {
+          setAliases(aliasesRes.aliases)
+        }
+      }
+
+      if (view === "aliases") {
+        const rulesRes = await f("/api/rules")
+        if (!rulesRes.__error && !rulesRes.error) {
+          setRules(rulesRes.rules || [])
+          setRulesHash(rulesRes.rules_hash || "")
+        }
+        const aliasesRes = await f("/api/aliases")
+        if (!aliasesRes.__error && Array.isArray(aliasesRes.aliases)) {
+          setAliases(aliasesRes.aliases)
+        }
       }
 
       if (view === "ports") {
@@ -387,6 +405,7 @@ function App() {
     { id: "dashboard", label: "Dashboard", superadminOnly: false },
     { id: "configure", label: "Configure", superadminOnly: true },
     { id: "config", label: "Rules", superadminOnly: false },
+    { id: "aliases", label: "Aliases", superadminOnly: false },
     { id: "admin", label: "Logs", superadminOnly: false },
     { id: "ports", label: "Listening", superadminOnly: false },
     { id: "connections", label: "Connections", superadminOnly: false },
@@ -510,7 +529,18 @@ function App() {
             defaults={systemInfo?.ufw?.defaults}
             apps={apps}
             interfaces={interfaces}
+            aliases={aliases}
             isSuperadmin={user?.role === "superadmin"}
+            apiAction={apiAction}
+          />
+        )}
+
+        {view === "aliases" && (
+          <AliasesPanel
+            aliases={aliases}
+            rules={rules}
+            rulesHash={rulesHash}
+            apiJson={apiJson}
             apiAction={apiAction}
           />
         )}

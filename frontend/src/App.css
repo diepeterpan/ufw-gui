@@ -541,6 +541,11 @@ body {
   border: 1px solid var(--accent-blue-border);
 }
 
+.log-table .badge {
+  font-size: 0.75em;
+  padding: 3px 8px;
+}
+
 .badge-deny {
   display: inline-block;
   padding: 3px 8px;

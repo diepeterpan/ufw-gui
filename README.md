@@ -203,7 +203,7 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
   "applicationCategory": "SecurityApplication",
   "applicationSubCategory": "FirewallManagement",
   "operatingSystem": "Linux, Ubuntu, Debian, AlmaLinux",
-  "softwareVersion": "2.4.4",
+  "softwareVersion": "2.5.0",
   "keywords": ["ufw", "firewall", "GUI", "Ubuntu", "Debian", "docker", "web-interface", "security", "Linux", "self-hosted"],
   "author": {"@type": "Organization", "name": "diepeterpan", "url": "https://github.com/diepeterpan"},
   "codeRepository": "https://github.com/diepeterpan/ufw-web",
@@ -297,10 +297,10 @@ docker run --rm --network container:ufw-web-test-ui \
 
 ---
 
-## Features & UI Overview (v2.4.4)
+## Features & UI Overview (v2.5.0)
 
 - **Header & Account**:
-  - Shield logo/favicon (clickable for `SuperAdmin` to open `/metrics` in a new tab), current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, a **`⏸ / ▶`** auto-refresh toggle (pauses/resumes 5-second polling and auto-pauses when the browser tab is hidden), and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Logs`, `Listening`, `Connections`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).
+  - Shield logo/favicon (clickable for `SuperAdmin` to open `/metrics` in a new tab), current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, a **`⏸ / ▶`** auto-refresh toggle (pauses/resumes 5-second polling and auto-pauses when the browser tab is hidden), and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Aliases`, `Logs`, `Listening`, `Connections`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).
   - Self-hosted **Geist Sans** typography, non-blocking toast notifications for API actions/imports, and responsive viewport-scaled table heights.
 - **Onboarding & Authentication**:
   - First-time setup requires HTTPS, `UFW_GUI_SETUP_TOKEN`, username validation, and a `12–72` character password with **Confirm Password**.
@@ -316,8 +316,11 @@ docker run --rm --network container:ufw-web-test-ui \
 - **Rules**:
   - **Rules** table with **Import** (`SuperAdmin` only) / **Export** (`ufw-rules.json`), **`Hits: Off / Hits: On`** toggle (`GET /api/rules/hits` via `iptables`/`ip6tables`), **Quick Ban IP** (`Deny`), **Add** rule modal, **Interface** column, case-insensitive filtering with **Reset**, drag-and-drop rule reordering, inline **Edit** modal (with **Action** `Allow`/`Deny`/`Reject`/`Limit`, **Direction** `Incoming`/`Outgoing`/`Routed`, **Service** UFW application profiles or **Custom** with **Protocol**, **Source IP**, **Port**, **Destination IP**, **Port**, **Log** `None`/`Log`/`Log All`, **Interface** / **In Interface** & **Out Interface** `Any`/detected/`Custom`, and **Comments**), **Delete** confirmation (with last-rule SSH/UI lockout warnings), and **`rules_hash` / `If-Match` (`409 Conflict`)** optimistic concurrency protection on Edit, Delete, Move, and Import.
   - *Note on Hit Counters:* Counters reflect kernel `ufw-user-*` chain packets/bytes since the rule was last loaded/edited or the firewall was reloaded/booted. Traffic to Docker bridge-published ports (e.g., `ports: "443:443"` on a reverse proxy) is routed through Docker's `PREROUTING` / `DOCKER` chains and bypasses `ufw-user-input`, so those UFW rules will report `0 (0 B)`.
+- **Aliases** (`Admin` & `SuperAdmin`):
+  - Manage reusable IP/CIDR groups (`/app/data/aliases.json`) with **Add** / **Edit** / **Delete**, entry previews, referencing UFW rule counts, and **Sync Rules** (`POST /api/aliases/{name}/sync`).
+  - Select an Alias inline via the **`IP | Alias`** toggle on **Source** or **Destination** when adding a rule (expanding into UFW rules tagged with `[alias:<name>]`, with locked comments on edit to preserve sync tracking).
 - **Listening** (`Admin` & `SuperAdmin`):
-  - Cached `ss -tulpn` + container runtime (`Docker`, `Podman`, `nerdctl`, `crictl`) socket scanner with on-demand **Rescan**, automatic cache invalidation when firewall rules change, row highlighting for matching UFW rules, **`Bypasses UFW (Docker NAT)`** badges on `docker-proxy` ports (hiding **Add Rule**), **`Default: DENY/ALLOW/REJECT`** badges on other unmatched ports, and a pre-filled **Add Rule** action on unmatched non-proxy ports.
+  - Cached `ss -tulpn` + container runtime (`Docker`, `Podman`, `nerdctl`, `crictl`) socket scanner with on-demand **Rescan**, automatic cache invalidation when firewall rules change, row highlighting for matching UFW rules, **`Bypasses UFW (Docker NAT)`** badges on `docker-proxy` ports (hiding **Add Rule**), **`Loopback (N/A)`** blue pills on `(loopback)` ports (hiding **Add Rule**), **`Default: DENY/ALLOW/REJECT`** badges on other unmatched ports, and a pre-filled **Add Rule** action on unmatched non-proxy/non-loopback ports.
 - **Connections** (`Admin` & `SuperAdmin`):
   - Two tabs matching **Logs** styling: **Host Connections** (`ss -tupn`, excluding `LISTEN`, with inferred **Direction** `IN` / `OUT` badges, container PID resolution, **UFW Rule** matching or **`Default: ALLOW/DENY/REJECT`** fallback badges with row highlighting and clickable read-only **Rule Details** badges, sortable columns, and filter + **Reset**) and **Docker-Proxy** (`/proc/net/nf_conntrack` + `/var/run/docker.sock` showing live DNAT'd connections into Docker bridge containers that bypass `ufw-user-input`, with sortable columns), backed by a 10-second cache and on-demand **Rescan**.
 - **Logs** (`Admin` & `SuperAdmin`):

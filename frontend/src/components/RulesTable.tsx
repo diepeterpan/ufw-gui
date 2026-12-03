@@ -368,7 +368,31 @@ function RulesTable({
                       : "0 (0 B)"}
                   </td>
                 )}
-                <td className="rule-comment">{r.comment || "-"}</td>
+                <td className="rule-comment">
+                  {(() => {
+                    const comment = String(r.comment || "").trim();
+                    if (!comment) return "-";
+                    const tags = comment.match(/\[(?:(?:src|dst)-)?alias:[A-Za-z0-9_-]{1,32}\]/g);
+                    if (!tags || tags.length === 0) return comment;
+                    const rest = comment
+                      .replace(/\[(?:(?:src|dst)-)?alias:[A-Za-z0-9_-]{1,32}\]\s*/g, "")
+                      .trim();
+                    return (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        {tags.map((tag, idx) => (
+                          <span
+                            key={`${tag}-${idx}`}
+                            className="badge"
+                            style={{ fontSize: "0.95em", padding: "2px 7px" }}
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                        {rest && <span>{rest}</span>}
+                      </span>
+                    );
+                  })()}
+                </td>
                 <td className="rule-actions">
                   <button
                     className="btn-mini-edit"

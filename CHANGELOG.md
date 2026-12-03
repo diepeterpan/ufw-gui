@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.0
+
+### Added
+- **IP/CIDR Aliases (Phase 1):**
+  - Added `/app/data/aliases.json` persistence, validation, and `/api/aliases` CRUD + `POST /api/aliases/{name}/sync` endpoints (`backend/services/aliases_service.py`, `backend/routers/aliases_router.py`).
+  - Added a dedicated **Aliases** menu view (`AliasesPanel.tsx`) with entry previews, referencing UFW rule counts, **Sync Rules**, and **Delete** confirmation.
+  - Added an inline **`IP | Alias`** toggle on **Source** and **Destination** in **Add Rule** (`RuleModal.tsx`) that expands into UFW rules tagged with `[alias:<name>]`, locks the comment field on edit to preserve sync tracking, and badges `[alias:<name>]` tags in **Rules**.
+- **Listening & Connections Polish:**
+  - Marked `(loopback)` listening ports with a blue **`Loopback (N/A)`** pill and hid **Add Rule**; sorted **Listening → Firewall** by displayed group/ID (`Explicit Rules` → `Bypasses UFW (Docker NAT)` → `Loopback (N/A)` → `Default`).
+  - Added `IN` / `OUT` **Direction** badges on **Connections → Docker-Proxy**, numeric **UFW Rule** sorting on **Host Connections**, and `"Loading ..."` empty-state messages while scanning.
+
 ## 2.4.4
 
 ### Added
