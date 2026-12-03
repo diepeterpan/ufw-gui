@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.3
+
+### Added
+- **Connection Direction (`IN` / `OUT`):** Inferred connection direction on **Active Connections** by cross-referencing `(proto, local_port)` against cached listening sockets, adding a sortable/filterable **Direction** column (`IN` / `OUT` badges).
+- **Docker-Proxy / NAT Connections Tab:** Split **Connections** into **Host Connections** and **Docker-Proxy** tabs (matching **Logs** styling), reading `/proc/net/nf_conntrack` + `/var/run/docker.sock` to show live DNAT'd client-to-container flows that bypass `ufw-user-input`.
+
+### Changed
+- **Login Screen:** Removed the redundant `"Login"` subtitle above the username/password fields while keeping the `Login` submit button.
+
 ## 2.4.2
 
 ### Added

@@ -203,7 +203,7 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
   "applicationCategory": "SecurityApplication",
   "applicationSubCategory": "FirewallManagement",
   "operatingSystem": "Linux, Ubuntu, Debian, AlmaLinux",
-  "softwareVersion": "2.4.2",
+  "softwareVersion": "2.4.3",
   "keywords": ["ufw", "firewall", "GUI", "Ubuntu", "Debian", "docker", "web-interface", "security", "Linux", "self-hosted"],
   "author": {"@type": "Organization", "name": "diepeterpan", "url": "https://github.com/diepeterpan"},
   "codeRepository": "https://github.com/diepeterpan/ufw-web",
@@ -297,7 +297,7 @@ docker run --rm --network container:ufw-web-test-ui \
 
 ---
 
-## Features & UI Overview (v2.4.2)
+## Features & UI Overview (v2.4.3)
 
 - **Header & Account**:
   - Shield logo/favicon (clickable for `SuperAdmin` to open `/metrics` in a new tab), current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, a **`⏸ / ▶`** auto-refresh toggle (pauses/resumes 5-second polling and auto-pauses when the browser tab is hidden), and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Logs`, `Listening`, `Connections`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).
@@ -319,7 +319,7 @@ docker run --rm --network container:ufw-web-test-ui \
 - **Listening** (`Admin` & `SuperAdmin`):
   - Cached `ss -tulpn` + container runtime (`Docker`, `Podman`, `nerdctl`, `crictl`) socket scanner with on-demand **Rescan**, automatic cache invalidation when firewall rules change, row highlighting for matching UFW rules, and a pre-filled **Add Rule** action on unmatched ports.
 - **Connections** (`Admin` & `SuperAdmin`):
-  - 10-second cached active connections view (`ss -tupn`, excluding `LISTEN`) with container PID resolution, **UFW Rule** matching (inbound `local_port` and outbound `peer_port`) with row highlighting and clickable read-only **Rule Details** badges, sortable columns, case-insensitive filtering with **Reset**, and on-demand **Rescan**.
+  - Two tabs matching **Logs** styling: **Host Connections** (`ss -tupn`, excluding `LISTEN`, with inferred **Direction** `IN` / `OUT` badges, container PID resolution, **UFW Rule** matching with row highlighting and clickable read-only **Rule Details** badges, sortable columns, and filter + **Reset**) and **Docker-Proxy** (`/proc/net/nf_conntrack` + `/var/run/docker.sock` showing live DNAT'd connections into Docker bridge containers that bypass `ufw-user-input`), backed by a 10-second cache and on-demand **Rescan**.
 - **Logs** (`Admin` & `SuperAdmin`):
   - **Firewall** tab (**Firewall**) showing `rsyslog` or `dmesg` log source, **Events** filter (`Blocks & Rejects`, `Allow & Audit`, `All`), `Filter entries...`, and **Ban IP**.
   - **Audit** tab with case-insensitive filtering.

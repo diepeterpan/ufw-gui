@@ -447,44 +447,60 @@ def enrich_ports_with_rules(
         "cached": scan_result.get("cached", False),
         "warnings": list(scan_result.get("warnings", [])),
         "rows": enriched_rows,
+        "docker_rows": list(scan_result.get("docker_rows", [])),
     }
 
 
 def enrich_connections_with_rules(
     scan_result: dict[str, Any],
     rules: list[dict[str, Any]],
+    listening_ports: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Attach UFW rule matches to active connections (local_port for inbound, peer_port for OUT)."""
+    """Attach inferred direction and UFW rule matches to active connections."""
     in_rules = [r for r in rules if "OUT" not in str(r.get("action") or "").upper()]
     out_rules = [r for r in rules if "OUT" in str(r.get("action") or "").upper()]
+    listening_keys = {
+        (_normalize_socket_proto(str(lp.get("proto") or "")), lp.get("port"))
+        for lp in (listening_ports or [])
+        if lp.get("port") is not None
+    }
 
     enriched_rows: list[dict[str, Any]] = []
     for row in scan_result.get("rows", []):
         proto = str(row.get("proto") or "")
-        in_matches, _ = match_rules_to_port(proto, row.get("local_port"), in_rules)
-        out_matches, _ = match_rules_to_port(proto, row.get("peer_port"), out_rules)
-
-        seen: set[tuple[Any, str]] = set()
-        merged: list[dict[str, Any]] = []
-        for m in [*in_matches, *out_matches]:
-            key = (m.get("id"), str(m.get("to") or ""))
-            if key not in seen:
-                seen.add(key)
-                merged.append(m)
-
-        if not merged:
-            match_status = "none"
+        norm_proto = _normalize_socket_proto(proto)
+        local_port = row.get("local_port")
+        if listening_ports is not None:
+            direction = "in" if (norm_proto, local_port) in listening_keys else "out"
+            if direction == "in":
+                merged, match_status = match_rules_to_port(proto, local_port, in_rules)
+            else:
+                merged, match_status = match_rules_to_port(proto, row.get("peer_port"), out_rules)
         else:
-            actions_upper = [str(m.get("action") or "").upper() for m in merged]
-            match_status = (
-                "allow"
-                if any("ALLOW" in a or "LIMIT" in a for a in actions_upper)
-                else "deny"
-            )
+            in_matches, _ = match_rules_to_port(proto, local_port, in_rules)
+            out_matches, _ = match_rules_to_port(proto, row.get("peer_port"), out_rules)
+            direction = "in" if in_matches and not out_matches else "out"
+            seen: set[tuple[Any, str]] = set()
+            merged = []
+            for m in [*in_matches, *out_matches]:
+                key = (m.get("id"), str(m.get("to") or ""))
+                if key not in seen:
+                    seen.add(key)
+                    merged.append(m)
+            if not merged:
+                match_status = "none"
+            else:
+                actions_upper = [str(m.get("action") or "").upper() for m in merged]
+                match_status = (
+                    "allow"
+                    if any("ALLOW" in a or "LIMIT" in a for a in actions_upper)
+                    else "deny"
+                )
 
         enriched_rows.append(
             {
                 **row,
+                "direction": direction,
                 "matched_rules": merged,
                 "match_status": match_status,
             }
@@ -494,6 +510,7 @@ def enrich_connections_with_rules(
         "cached": scan_result.get("cached", False),
         "warnings": list(scan_result.get("warnings", [])),
         "rows": enriched_rows,
+        "docker_rows": list(scan_result.get("docker_rows", [])),
     }
 
 
@@ -586,8 +603,81 @@ def parse_ss_connections_output(
     return rows
 
 
+_NF_CONNTRACK_PATH = "/proc/net/nf_conntrack"
+
+
+def parse_nf_conntrack(
+    output: str,
+    ip_to_name: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Parse /proc/net/nf_conntrack for DNAT'd connections into Docker container IPs."""
+    docker_rows: list[dict[str, Any]] = []
+    if not ip_to_name:
+        return docker_rows
+
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        tokens = line.split()
+        if len(tokens) < 6:
+            continue
+        proto = tokens[2].lower()
+        if proto not in {"tcp", "udp"}:
+            continue
+
+        # TCP lines have a state token (e.g. ESTABLISHED) at index 5; UDP lines omit it
+        state = tokens[5] if proto == "tcp" and not tokens[5].startswith("src=") else "-"
+
+        kv_pairs: list[tuple[str, str]] = []
+        for tok in tokens:
+            if "=" in tok:
+                k, v = tok.split("=", 1)
+                if k in {"src", "dst", "sport", "dport"}:
+                    kv_pairs.append((k, v))
+
+        srcs = [v for k, v in kv_pairs if k == "src"]
+        dsts = [v for k, v in kv_pairs if k == "dst"]
+        sports = [v for k, v in kv_pairs if k == "sport"]
+        dports = [v for k, v in kv_pairs if k == "dport"]
+        if len(srcs) < 2 or len(dsts) < 2 or len(sports) < 2 or len(dports) < 2:
+            continue
+
+        orig_src, reply_src = srcs[0], srcs[1]
+        orig_dst = dsts[0]
+        orig_sport, reply_sport = sports[0], sports[1]
+        orig_dport = dports[0]
+
+        # DNAT'd inbound flow: host receives on orig_dst:orig_dport, forwards to container reply_src:reply_sport
+        container = ip_to_name.get(reply_src)
+        if not container or orig_dst == reply_src:
+            continue
+
+        docker_rows.append(
+            {
+                "proto": proto,
+                "state": state,
+                "client_address": f"{orig_src}:{orig_sport}",
+                "host_address": f"{orig_dst}:{orig_dport}",
+                "host_port": int(orig_dport) if orig_dport.isdigit() else None,
+                "container_address": f"{reply_src}:{reply_sport}",
+                "container_port": int(reply_sport) if reply_sport.isdigit() else None,
+                "container": container,
+            }
+        )
+    return docker_rows
+
+
+def _read_nf_conntrack_text() -> str | None:
+    try:
+        with open(_NF_CONNTRACK_PATH, "r", encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
 async def run_connections_scan() -> dict[str, Any]:
-    """Execute a live `ss -tupn` scan for active/established connections."""
+    """Execute a live `ss -tupn` scan plus /proc/net/nf_conntrack Docker NAT correlation."""
     warnings: list[str] = []
     if not shutil.which("ss"):
         warnings.append("`ss` command (iproute2) is not installed in this environment.")
@@ -595,6 +685,7 @@ async def run_connections_scan() -> dict[str, Any]:
             "scanned_at": datetime.now(timezone.utc).isoformat(),
             "warnings": warnings,
             "rows": [],
+            "docker_rows": [],
         }
 
     if hasattr(os, "geteuid") and os.geteuid() != 0:
@@ -609,10 +700,21 @@ async def run_connections_scan() -> dict[str, Any]:
     else:
         rows = parse_ss_connections_output(ss_out, id_to_name, ip_to_name)
 
+    conntrack_text = await asyncio.to_thread(_read_nf_conntrack_text)
+    if conntrack_text is None:
+        docker_rows: list[dict[str, Any]] = []
+        if ip_to_name:
+            warnings.append(
+                "Could not read /proc/net/nf_conntrack; Docker-Proxy / NAT connections unavailable."
+            )
+    else:
+        docker_rows = parse_nf_conntrack(conntrack_text, ip_to_name)
+
     return {
         "scanned_at": datetime.now(timezone.utc).isoformat(),
         "warnings": warnings,
         "rows": rows,
+        "docker_rows": docker_rows,
     }
 
 

@@ -38,13 +38,23 @@ async def refresh_listening_ports(user=current_user_dependency):
 async def list_active_connections(user=current_user_dependency):
     """Return 10s-cached active connections (`ss -tupn`) enriched with UFW rule matches."""
     scan = await get_active_connections(force_refresh=False)
+    listening = await get_listening_ports(force_refresh=False)
     rules_data = await get_rules(user=user)
-    return enrich_connections_with_rules(scan, rules_data.get("rules", []))
+    return enrich_connections_with_rules(
+        scan,
+        rules_data.get("rules", []),
+        listening_ports=listening.get("rows", []),
+    )
 
 
 @router.post("/connections/refresh")
 async def refresh_active_connections(user=current_user_dependency):
     """Force a fresh active-connections scan (`ss -tupn`) and match UFW rules."""
     scan = await get_active_connections(force_refresh=True)
+    listening = await get_listening_ports(force_refresh=False)
     rules_data = await get_rules(user=user)
-    return enrich_connections_with_rules(scan, rules_data.get("rules", []))
+    return enrich_connections_with_rules(
+        scan,
+        rules_data.get("rules", []),
+        listening_ports=listening.get("rows", []),
+    )

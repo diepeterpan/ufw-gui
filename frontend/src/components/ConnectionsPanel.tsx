@@ -23,8 +23,20 @@ interface ConnectionRow {
   pid: number | null;
   container: string;
   is_loopback: boolean;
+  direction?: "in" | "out";
   matched_rules?: MatchedRule[];
   match_status?: "allow" | "deny" | "none";
+}
+
+interface DockerConnectionRow {
+  proto: string;
+  state: string;
+  client_address: string;
+  host_address: string;
+  host_port: number | null;
+  container_address: string;
+  container_port: number | null;
+  container: string;
 }
 
 interface ConnectionsPanelProps {
@@ -33,16 +45,26 @@ interface ConnectionsPanelProps {
     cached?: boolean;
     warnings?: string[];
     rows?: ConnectionRow[];
+    docker_rows?: DockerConnectionRow[];
   } | null;
   onRefresh: () => Promise<void>;
 }
 
-type SortKey = "proto" | "state" | "local" | "peer" | "process" | "container" | "matched";
+type SortKey =
+  | "proto"
+  | "direction"
+  | "state"
+  | "local"
+  | "peer"
+  | "process"
+  | "container"
+  | "matched";
 
 function ConnectionsPanel({
   connectionsData,
   onRefresh,
 }: ConnectionsPanelProps) {
+  const [connTab, setConnTab] = useState<"host" | "docker">("host");
   const [filter, setFilter] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [sortBy, setSortBy] = useState<SortKey>("local");
@@ -50,6 +72,7 @@ function ConnectionsPanel({
   const [selectedRule, setSelectedRule] = useState<MatchedRule | null>(null);
 
   const rows: ConnectionRow[] = connectionsData?.rows || [];
+  const dockerRows: DockerConnectionRow[] = connectionsData?.docker_rows || [];
   const warnings: string[] = connectionsData?.warnings || [];
 
   const handleSort = (col: SortKey) => {
@@ -75,6 +98,7 @@ function ConnectionsPanel({
             .join(" ");
           return [
             r.proto,
+            r.direction || "",
             r.state,
             r.local_address,
             r.peer_address,
@@ -110,20 +134,49 @@ function ConnectionsPanel({
     });
   }, [rows, needle, sortBy, sortDir]);
 
+  const filteredDockerRows = useMemo(() => {
+    if (!needle) return dockerRows;
+    return dockerRows.filter((r) =>
+      [r.proto, r.state, r.client_address, r.host_address, r.container_address, r.container]
+        .map((v) => String(v || "").toLowerCase())
+        .some((v) => v.includes(needle))
+    );
+  }, [dockerRows, needle]);
+
   const scannedLabel = connectionsData?.scanned_at
     ? new Date(connectionsData.scanned_at).toLocaleString()
     : "Never";
 
   return (
-    <section className="glass-card wide-pane" style={{ marginTop: 0 }}>
-      <div className="ufw-status-row" style={{ marginBottom: "12px", gap: "12px", flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0 }}>Active Connections</h2>
-          <span style={{ fontSize: "0.85em", color: "var(--text-muted)" }}>
-            Last scan: {scannedLabel}
-            {connectionsData?.cached ? " (cached 10s)" : ""}
-          </span>
-        </div>
+    <div className="wide-pane">
+      <div className="sub-nav">
+        <button
+          type="button"
+          className={connTab === "host" ? "sub-nav-btn active" : "sub-nav-btn"}
+          onClick={() => setConnTab("host")}
+        >
+          Host Connections ({rows.length})
+        </button>
+        <button
+          type="button"
+          className={connTab === "docker" ? "sub-nav-btn active" : "sub-nav-btn"}
+          onClick={() => setConnTab("docker")}
+        >
+          Docker-Proxy ({dockerRows.length})
+        </button>
+      </div>
+
+      <section className="glass-card" style={{ marginTop: 0 }}>
+        <div className="ufw-status-row" style={{ marginBottom: "12px", gap: "12px", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <h2 style={{ margin: 0 }}>
+              {connTab === "host" ? "Host Connections" : "Docker-Proxy / NAT Connections"}
+            </h2>
+            <span style={{ fontSize: "0.85em", color: "var(--text-muted)" }}>
+              Last scan: {scannedLabel}
+              {connectionsData?.cached ? " (cached 10s)" : ""}
+            </span>
+          </div>
 
         <div className="ufw-status-actions" style={{ flexWrap: "wrap" }}>
           <input
@@ -168,12 +221,23 @@ function ConnectionsPanel({
         </div>
       )}
 
+      {connTab === "docker" && (
+        <p className="recovery-notice" role="note" style={{ marginBottom: "12px", fontSize: "0.9em" }}>
+          Docker bridge-published ports are DNAT&apos;d via Docker&apos;s <code>PREROUTING</code> /{" "}
+          <code>DOCKER</code> chains and bypass <code>ufw-user-input</code>.
+        </p>
+      )}
+
+      {connTab === "host" ? (
       <div className="table-container">
         <table className="log-table">
           <thead>
             <tr>
               <th onClick={() => handleSort("proto")} style={{ cursor: "pointer" }}>
                 Proto{sortIndicator("proto")}
+              </th>
+              <th onClick={() => handleSort("direction")} style={{ cursor: "pointer" }}>
+                Direction{sortIndicator("direction")}
               </th>
               <th onClick={() => handleSort("state")} style={{ cursor: "pointer" }}>
                 State{sortIndicator("state")}
@@ -211,6 +275,18 @@ function ConnectionsPanel({
                   className={rowClass || undefined}
                 >
                   <td>{r.proto.toUpperCase()}</td>
+                  <td>
+                    <span
+                      className={r.direction === "in" ? "badge-allow" : "badge"}
+                      title={
+                        r.direction === "in"
+                          ? "Inbound (local port is listening)"
+                          : "Outbound (ephemeral/client local port)"
+                      }
+                    >
+                      {(r.direction || "out").toUpperCase()}
+                    </span>
+                  </td>
                   <td>{r.state}</td>
                   <td className="rule-target">{r.local_address}</td>
                   <td className="rule-target">{r.peer_address}</td>
@@ -245,7 +321,7 @@ function ConnectionsPanel({
             })}
             {filteredRows.length === 0 && (
               <tr>
-                <td colSpan={7} className="empty">
+                <td colSpan={8} className="empty">
                   No active connections found.
                 </td>
               </tr>
@@ -253,6 +329,45 @@ function ConnectionsPanel({
           </tbody>
         </table>
       </div>
+      ) : (
+      <div className="table-container">
+        <table className="log-table">
+          <thead>
+            <tr>
+              <th>Proto</th>
+              <th>State</th>
+              <th>Remote Client</th>
+              <th>Host Published</th>
+              <th>Container Target</th>
+              <th>Container</th>
+              <th>Firewall Path</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredDockerRows.map((r, idx) => (
+              <tr key={`${r.proto}-${r.client_address}-${r.container_address}-${idx}`}>
+                <td>{r.proto.toUpperCase()}</td>
+                <td>{r.state}</td>
+                <td className="rule-target">{r.client_address}</td>
+                <td className="rule-target">{r.host_address}</td>
+                <td className="rule-target">{r.container_address}</td>
+                <td>{r.container}</td>
+                <td>
+                  <span className="badge">Bypasses UFW (Docker NAT)</span>
+                </td>
+              </tr>
+            ))}
+            {filteredDockerRows.length === 0 && (
+              <tr>
+                <td colSpan={7} className="empty">
+                  No active Docker-Proxy / NAT connections found.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      )}
 
       {selectedRule && (
         <div className="modal-backdrop" onClick={() => setSelectedRule(null)}>
@@ -327,6 +442,7 @@ function ConnectionsPanel({
         </div>
       )}
     </section>
+    </div>
   );
 }
 

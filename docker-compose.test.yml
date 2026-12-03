@@ -29,6 +29,7 @@ services:
       - ufw-test-data:/app/data
       - ufw-test-etc:/etc/ufw
       - ./test-certs:/app/certs:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     healthcheck:
       test: [ "CMD", "python", "-c", "import ssl, urllib.request; urllib.request.urlopen('https://localhost:8080/api/health', context=ssl._create_unverified_context())" ]
       interval: 15s

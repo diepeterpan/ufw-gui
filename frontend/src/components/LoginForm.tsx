@@ -55,9 +55,6 @@ function LoginForm({ onLogin }: LoginProps) {
             <h2 style={{ margin: 0 }}>UFW Administration</h2>
             <span className="badge">v{__APP_VERSION__}</span>
           </div>
-          <span style={{ fontSize: "1.05em", fontWeight: 600, color: "var(--text-muted)" }}>
-            {t("login.submit")}
-          </span>
         </div>
         <input name="user" placeholder={t("login.username")} autoComplete="username" />
         <input name="pass" type="password" placeholder={t("login.password")} autoComplete="current-password" />

@@ -107,11 +107,36 @@ class ActiveConnectionsTests(unittest.IsolatedAsyncioTestCase):
             {"id": "1", "to": "22/tcp", "action": "ALLOW IN", "from": "Anywhere"},
             {"id": "2", "to": "443/tcp", "action": "ALLOW OUT", "from": "Anywhere"},
         ]
-        enriched = port_scanner_service.enrich_connections_with_rules(scan, rules)
+        enriched = port_scanner_service.enrich_connections_with_rules(
+            scan,
+            rules,
+            listening_ports=[{"proto": "tcp", "port": 22}],
+        )
+        self.assertEqual(enriched["rows"][0]["direction"], "in")
         self.assertEqual(enriched["rows"][0]["match_status"], "allow")
         self.assertEqual(enriched["rows"][0]["matched_rules"][0]["id"], "1")
+        self.assertEqual(enriched["rows"][1]["direction"], "out")
         self.assertEqual(enriched["rows"][1]["match_status"], "allow")
         self.assertEqual(enriched["rows"][1]["matched_rules"][0]["id"], "2")
+
+    def test_parse_nf_conntrack_identifies_docker_nat_flows(self):
+        conntrack_out = (
+            "ipv4     2 tcp      6 431999 ESTABLISHED "
+            "src=203.0.113.5 dst=192.168.1.10 sport=54321 dport=443 "
+            "src=172.18.0.5 dst=203.0.113.5 sport=443 dport=54321 [ASSURED]\n"
+            "ipv4     2 tcp      6 431999 ESTABLISHED "
+            "src=192.168.1.50 dst=192.168.1.10 sport=51111 dport=22 "
+            "src=192.168.1.10 dst=192.168.1.50 sport=22 dport=51111 [ASSURED]\n"
+        )
+        docker_rows = port_scanner_service.parse_nf_conntrack(
+            conntrack_out,
+            {"172.18.0.5": "traefik"},
+        )
+        self.assertEqual(len(docker_rows), 1)
+        self.assertEqual(docker_rows[0]["container"], "traefik")
+        self.assertEqual(docker_rows[0]["client_address"], "203.0.113.5:54321")
+        self.assertEqual(docker_rows[0]["host_address"], "192.168.1.10:443")
+        self.assertEqual(docker_rows[0]["container_address"], "172.18.0.5:443")
 
 
 class Ipv6DiagnosticsAndParsingTests(unittest.IsolatedAsyncioTestCase):
