@@ -43,7 +43,7 @@ describe("i18n and UI smoke tests", () => {
         </I18nProvider>
       );
     });
-    expect(container.querySelector("h1")?.textContent).toBe("UFW Administration Login");
+    expect(container.querySelector("h1")?.textContent).toBe("UFW Management Login");
   });
 
   it("renders LoginForm and ConfigurePanel cleanly", () => {
@@ -63,7 +63,7 @@ describe("i18n and UI smoke tests", () => {
         </I18nProvider>
       );
     });
-    expect(container.querySelector("h2")?.textContent).toBe("UFW Administration");
+    expect(container.querySelector("h2")?.textContent).toBe("UFW Management");
     expect(container.textContent).toContain("Status:");
     expect(container.textContent).toContain("Disable");
   });

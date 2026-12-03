@@ -434,7 +434,7 @@ function App() {
                 : undefined
             }
           />
-          <h1>UFW Administration</h1>
+          <h1>UFW Management</h1>
           <span className="badge">v{__APP_VERSION__}</span>
           <span className="current-view-pill">{currentViewLabel}</span>
         </div>

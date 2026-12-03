@@ -1,6 +1,6 @@
 {
-  "name": "UFW Administration Firewall Manager",
-  "short_name": "UFW Administration",
+  "name": "UFW Management",
+  "short_name": "UFW Management",
   "description": "Modern firewall management for Linux via Docker",
   "start_url": "/",
   "display": "standalone",

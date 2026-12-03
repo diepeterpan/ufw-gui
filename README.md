@@ -1,20 +1,20 @@
 > **ℹ️ NOTE: Automated tests cover IPv4 and IPv6 rule parsing, validation, and diagnostics, and `scripts/test_ipv6_isolated.sh` verifies IPv6 UFW startup (`IPV6=yes`) in an isolated container; production dual-stack IPv6 traffic environments remain less tested than IPv4. Use at your own risk.**
 
-# 🛡️ UFW Administration (Docker Edition)
+# 🛡️ UFW Management (Docker Edition)
 *Modern, secure, and aesthetic network security management for Linux via Docker.*
 
 [![Latest Release](https://img.shields.io/github/v/release/diepeterpan/ufw-web)](https://github.com/diepeterpan/ufw-web/releases/latest)
 [![License](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 [![Docker Pulls](https://img.shields.io/docker/pulls/diepeterpan/ufw-web)](https://hub.docker.com/r/diepeterpan/ufw-web)
 
-**UFW Administration** is a powerful web interface for managing the `UFW` system firewall. The project is designed for those who value visual control and convenience without compromising on security.
+**UFW Management** is a powerful web interface for managing the `UFW` system firewall. The project is designed for those who value visual control and convenience without compromising on security.
 
 ---
 
 <p align="center">
-  <img src="docs/screenshots/ufw-web-1.png" alt="UFW Administration Dashboard" width="800">
+  <img src="docs/screenshots/ufw-web-1.png" alt="UFW Management Dashboard" width="800">
   <br><br>
-  <img src="docs/screenshots/ufw-web-2.png" alt="UFW Administration Analytics" width="800">
+  <img src="docs/screenshots/ufw-web-2.png" alt="UFW Management Analytics" width="800">
 </p>
 
 ---
@@ -77,7 +77,7 @@ graph TD
 
 ## 📦 Installation (Docker Compose)
 
-The easiest way to run **UFW Administration** is using `docker-compose.yml`:
+The easiest way to run **UFW Management** is using `docker-compose.yml`:
 
 1.  **Clone the repository:**
     ```bash
@@ -197,13 +197,13 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "ufw-web",
-  "alternateName": "UFW Administration",
+  "alternateName": "UFW Management",
   "description": "All-in-One Docker web dashboard for managing UFW (Uncomplicated Firewall) on Linux servers.",
   "url": "https://github.com/diepeterpan/ufw-web",
   "applicationCategory": "SecurityApplication",
   "applicationSubCategory": "FirewallManagement",
   "operatingSystem": "Linux, Ubuntu, Debian, AlmaLinux",
-  "softwareVersion": "2.5.0",
+  "softwareVersion": "2.5.1",
   "keywords": ["ufw", "firewall", "GUI", "Ubuntu", "Debian", "docker", "web-interface", "security", "Linux", "self-hosted"],
   "author": {"@type": "Organization", "name": "diepeterpan", "url": "https://github.com/diepeterpan"},
   "codeRepository": "https://github.com/diepeterpan/ufw-web",
@@ -297,7 +297,7 @@ docker run --rm --network container:ufw-web-test-ui \
 
 ---
 
-## Features & UI Overview (v2.5.0)
+## Features & UI Overview (v2.5.1)
 
 - **Header & Account**:
   - Shield logo/favicon (clickable for `SuperAdmin` to open `/metrics` in a new tab), current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, a **`⏸ / ▶`** auto-refresh toggle (pauses/resumes 5-second polling and auto-pauses when the browser tab is hidden), and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Aliases`, `Logs`, `Listening`, `Connections`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).

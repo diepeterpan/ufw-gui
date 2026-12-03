@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.1
+
+### Added
+- **Alias Edit, Save & Sync, and Delete Tag Cleanup:**
+  - Enabled the inline **`IP | Alias`** toggle in **Edit** mode (`PUT /api/rule/{rule_id}` + `parseRuleToForm`), with explicit **`[src-alias:<name>]`** and **`[dst-alias:<name>]`** tags so both Source and Destination aliases sync accurately.
+  - Added immediate live comment preview and `readOnly` comment locking as soon as an alias is selected in `RuleModal`.
+  - Added a **Sync Affected UFW Rules?** confirmation modal (`Save & Sync Rules` / `Save Only`) when editing an alias referenced by existing rules.
+  - Deleting an alias (`DELETE /api/aliases/{name}`) now strips `[src-alias:...]` / `[dst-alias:...]` / `[alias:...]` brackets while keeping the plain alias name in the UFW rule comment.
+
+### Changed
+- **Branding & Badge Sizing:** Renamed product display title from **UFW Administration** to **UFW Management**, aligned the `IP | Alias` toggle baseline in `RuleModal`, increased `[src-alias:...]` / `[dst-alias:...]` pill size in **Rules** (`0.95em`), and adjusted table `.badge` size (`0.75em`) for `Bypasses UFW (Docker NAT)` and `OUT` pills.
+
 ## 2.5.0
 
 ### Added

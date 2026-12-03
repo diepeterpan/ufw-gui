@@ -280,7 +280,7 @@ async def test_telegram(
             f"https://api.telegram.org/bot{token}/sendMessage",
             json={
                 "chat_id": chat_id,
-                "text": "🛡️ *UFW Administration*\nTest Telegram notification.",
+                "text": "🛡️ *UFW Management*\nTest Telegram notification.",
                 "parse_mode": "Markdown",
             },
             timeout=5,
