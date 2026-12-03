@@ -157,8 +157,65 @@ class EndpointMetrics:
         }
 
 
+@dataclass
+class SubprocessMetrics:
+    binary: str
+    calls: int = 0
+    errors: int = 0
+    total_elapsed_ms: float = 0.0
+    max_elapsed_ms: float = 0.0
+    last_called_at: str | None = None
+
+    def record(self, elapsed_ms: float, failed: bool, now_iso: str) -> None:
+        self.calls += 1
+        if failed:
+            self.errors += 1
+        self.total_elapsed_ms += max(0.0, elapsed_ms)
+        if elapsed_ms > self.max_elapsed_ms:
+            self.max_elapsed_ms = elapsed_ms
+        self.last_called_at = now_iso
+
+    def to_dict(self) -> dict:
+        avg_ms = self.total_elapsed_ms / self.calls if self.calls else 0.0
+        return {
+            "binary": self.binary,
+            "calls": self.calls,
+            "errors": self.errors,
+            "avg_elapsed_ms": round(avg_ms, 2),
+            "max_elapsed_ms": round(self.max_elapsed_ms, 2),
+            "total_elapsed_ms": round(self.total_elapsed_ms, 2),
+            "last_called_at": self.last_called_at,
+        }
+
+
 _ENDPOINTS: dict[tuple[str, str], EndpointMetrics] = {}
+_KNOWN_ROUTES: list[tuple[str, str]] = []
+_SUBPROCESSES: dict[str, SubprocessMetrics] = {}
 _RESET_MONOTONIC = _START_MONOTONIC
+
+
+def register_known_routes(routes: list[tuple[str, str]]) -> None:
+    """Pre-seed known (method, path) routes with 0 calls so uncalled APIs appear."""
+    normalized = sorted({(m.upper(), p) for m, p in routes})
+    with _LOCK:
+        _KNOWN_ROUTES.clear()
+        _KNOWN_ROUTES.extend(normalized)
+        for key in _KNOWN_ROUTES:
+            if key not in _ENDPOINTS:
+                _ENDPOINTS[key] = EndpointMetrics(method=key[0], path=key[1])
+
+
+def record_subprocess(binary: str, elapsed_ms: float, failed: bool = False) -> None:
+    if not is_metrics_enabled():
+        return
+    name = os.path.basename(binary) or binary
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with _LOCK:
+        entry = _SUBPROCESSES.get(name)
+        if entry is None:
+            entry = SubprocessMetrics(binary=name)
+            _SUBPROCESSES[name] = entry
+        entry.record(elapsed_ms=elapsed_ms, failed=failed, now_iso=now_iso)
 
 
 def record_request(
@@ -200,6 +257,9 @@ def reset_metrics() -> None:
     global _RESET_MONOTONIC
     with _LOCK:
         _ENDPOINTS.clear()
+        _SUBPROCESSES.clear()
+        for key in _KNOWN_ROUTES:
+            _ENDPOINTS[key] = EndpointMetrics(method=key[0], path=key[1])
         _RESET_MONOTONIC = time.monotonic()
 
 
@@ -246,9 +306,11 @@ def get_metrics_snapshot() -> dict:
 
     with _LOCK:
         endpoints = [entry.to_dict(now_mono) for entry in _ENDPOINTS.values()]
+        subprocesses = [entry.to_dict() for entry in _SUBPROCESSES.values()]
         window_seconds = max(0.0, now_mono - _RESET_MONOTONIC)
 
-    endpoints.sort(key=lambda item: item["total_cpu_ms"], reverse=True)
+    endpoints.sort(key=lambda item: (item["total_cpu_ms"], item["calls"]), reverse=True)
+    subprocesses.sort(key=lambda item: item["total_elapsed_ms"], reverse=True)
     total_calls = sum(e["calls"] for e in endpoints)
 
     return {
@@ -265,4 +327,5 @@ def get_metrics_snapshot() -> dict:
             "io": proc_io,
         },
         "endpoints": endpoints,
+        "subprocesses": subprocesses,
     }

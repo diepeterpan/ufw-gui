@@ -203,7 +203,7 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
   "applicationCategory": "SecurityApplication",
   "applicationSubCategory": "FirewallManagement",
   "operatingSystem": "Linux, Ubuntu, Debian, AlmaLinux",
-  "softwareVersion": "2.4.0",
+  "softwareVersion": "2.4.1",
   "keywords": ["ufw", "firewall", "GUI", "Ubuntu", "Debian", "docker", "web-interface", "security", "Linux", "self-hosted"],
   "author": {"@type": "Organization", "name": "diepeterpan", "url": "https://github.com/diepeterpan"},
   "codeRepository": "https://github.com/diepeterpan/ufw-web",
@@ -297,7 +297,7 @@ docker run --rm --network container:ufw-web-test-ui \
 
 ---
 
-## Features & UI Overview (v2.4.0)
+## Features & UI Overview (v2.4.1)
 
 - **Header & Account**:
   - Shield logo/favicon (clickable for `SuperAdmin` to open `/metrics` in a new tab), current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, a **`⏸ / ▶`** auto-refresh toggle (pauses/resumes 5-second polling and auto-pauses when the browser tab is hidden), and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Logs`, `Listening`, `Connections`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).
@@ -343,5 +343,7 @@ To diagnose high CPU, slow endpoints, or excessive polling/I/O in production wit
 
 ### What Is Collected
 - **Process Summary:** Uptime, total API calls, average CPU %, **Self CPU** vs. **Child Subprocess CPU** (`ufw`, `ss`, `docker`, `dmesg`), max RSS memory, and `/proc/self/io` read/write totals.
-- **Per-Endpoint & Background Task Table:** Call count, **RPM (1m / 5m)**, **Avg / P95 / Max elapsed time (ms)**, **Self CPU (ms)**, **Child CPU (ms)**, **I/O Read / Write bytes**, and `4xx`/`5xx` error counts for `/api/*` endpoints as well as `BG_TASK log_parser` and `BG_TASK intrusion_monitor`.
+- **Per-Endpoint & Background Task Table:** Call count, **RPM (1m / 5m)**, **Avg / P95 / Max elapsed time (ms)**, **Self CPU (ms)**, **Child CPU (ms)**, **I/O Read / Write bytes**, and `4xx`/`5xx` error counts for all registered `/api/*` endpoints (pre-seeded at `0` calls) as well as `BG_TASK log_parser` and `BG_TASK intrusion_monitor`.
+- **Subprocesses Table:** Per-binary call counts, avg/max/total elapsed ms, and error counts for `ufw`, `iptables`, `ip6tables`, `ss`, `podman`/`nerdctl`/`crictl`, and `dmesg`.
+- **Auto-Refresh:** Follows the global **`⏸ / ▶`** header toggle every 5 seconds when active.
 - **Endpoints:** `GET /api/admin/metrics` and `POST /api/admin/metrics/reset` (both require `SuperAdmin` and return `404` when `UFW_GUI_ENABLE_METRICS` is disabled).

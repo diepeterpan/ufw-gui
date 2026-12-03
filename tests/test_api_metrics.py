@@ -14,6 +14,7 @@ from backend.services import metrics_service
 
 class ApiMetricsTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        metrics_service.register_known_routes([])
         metrics_service.reset_metrics()
 
     def test_env_flag_gating(self):
@@ -111,3 +112,22 @@ class ApiMetricsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snap["total_calls"], 1)
         self.assertEqual(snap["endpoints"][0]["method"], "BG_TASK")
         self.assertEqual(snap["endpoints"][0]["path"], "log_parser")
+
+    def test_known_routes_and_subprocess_metrics(self):
+        metrics_service.register_known_routes([("GET", "/api/rules/hits"), ("POST", "/api/connections/refresh")])
+        with patch.dict(os.environ, {"UFW_GUI_ENABLE_METRICS": "true"}, clear=False):
+            metrics_service.record_subprocess("/usr/sbin/ufw", 14.5, failed=False)
+            metrics_service.record_subprocess("ss", 3.2, failed=True)
+
+        snap = metrics_service.get_metrics_snapshot()
+        paths = {(ep["method"], ep["path"]): ep["calls"] for ep in snap["endpoints"]}
+        self.assertEqual(paths[("GET", "/api/rules/hits")], 0)
+        self.assertEqual(paths[("POST", "/api/connections/refresh")], 0)
+        self.assertEqual(len(snap["subprocesses"]), 2)
+        self.assertEqual(snap["subprocesses"][0]["binary"], "ufw")
+        self.assertEqual(snap["subprocesses"][0]["calls"], 1)
+
+        metrics_service.reset_metrics()
+        after = metrics_service.get_metrics_snapshot()
+        self.assertEqual(len(after["endpoints"]), 2)
+        self.assertEqual(after["subprocesses"], [])

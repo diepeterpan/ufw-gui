@@ -14,6 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 
 from backend.routers.admin_router import router as admin_router
@@ -36,6 +37,7 @@ from backend.services.metrics_service import (
     read_cpu_usage,
     read_proc_io,
     record_request,
+    register_known_routes,
 )
 from backend.services.recovery_guard import (
     has_unresolved_recovery_marker,
@@ -163,7 +165,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="UFW-WEB API",
     description="Modern firewall management for Linux via Docker",
-    version="2.4.0",
+    version="2.4.1",
     lifespan=lifespan,
 )
 app.state.storage_validation_lock = asyncio.Lock()
@@ -289,6 +291,17 @@ app.include_router(ports_router)
 app.include_router(logs_router)
 app.include_router(admin_router)
 app.include_router(reload_router)
+
+register_known_routes(
+    [
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute) and route.path.startswith("/api/")
+        for method in (route.methods or set())
+        if method not in {"HEAD", "OPTIONS"}
+    ]
+    + [("BG_TASK", "log_parser"), ("BG_TASK", "intrusion_monitor")]
+)
 
 # --- Static Files & SPA Fallback ---
 if os.path.exists("/app/static"):

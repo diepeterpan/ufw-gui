@@ -4,11 +4,13 @@ Handles all system command execution with argument validation
 """
 
 import logging
+import time
 from subprocess import CalledProcessError, CompletedProcess, run
 
 from fastapi import HTTPException
 
 from backend.services.async_operations import run_to_thread_to_completion
+from backend.services.metrics_service import record_subprocess
 from backend.services.recovery_guard import (
     ensure_firewall_mutation_admitted,
     ensure_firewall_subprocess_admitted,
@@ -49,10 +51,13 @@ def _run_with_final_recovery_check(
 
 async def run_ufw(*args) -> str:
     safe_args = validate_args(args)
+    t0 = time.perf_counter()
     try:
         result = await _run_command(["ufw"] + safe_args)
+        record_subprocess("ufw", (time.perf_counter() - t0) * 1000.0, failed=False)
         return result.stdout.strip()
     except CalledProcessError as exc:
+        record_subprocess("ufw", (time.perf_counter() - t0) * 1000.0, failed=True)
         stderr_msg = (exc.stderr or "").strip()
         logger.warning(
             "UFW command failed (%s) with exit code %s: %s",

@@ -20,6 +20,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from backend.services.metrics_service import record_subprocess
+
 logger = logging.getLogger(__name__)
 
 _port_scan_cache: dict[str, Any] | None = None
@@ -42,6 +44,7 @@ def _add_container_mapping(mapping: dict[str, str], cid: str, cname: str) -> Non
 
 
 async def _run_cmd(args: list[str], timeout: float = 5.0) -> tuple[int, str, str]:
+    t0 = time.perf_counter()
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
@@ -49,12 +52,15 @@ async def _run_cmd(args: list[str], timeout: float = 5.0) -> tuple[int, str, str
             stderr=asyncio.subprocess.PIPE,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        rc = proc.returncode or 0
+        record_subprocess(args[0], (time.perf_counter() - t0) * 1000.0, failed=rc != 0)
         return (
-            proc.returncode or 0,
+            rc,
             stdout.decode("utf-8", errors="replace"),
             stderr.decode("utf-8", errors="replace"),
         )
     except (FileNotFoundError, OSError, asyncio.TimeoutError) as exc:
+        record_subprocess(args[0], (time.perf_counter() - t0) * 1000.0, failed=True)
         return 1, "", str(exc)
 
 

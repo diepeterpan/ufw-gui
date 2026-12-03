@@ -3,6 +3,7 @@ import { useToast } from "./Toast";
 
 interface MetricsPanelProps {
   authHeaders: Record<string, string>;
+  pollingPaused?: boolean;
   onBack: () => void;
 }
 
@@ -29,7 +30,7 @@ function formatBytes(bytes: number): string {
   return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
-function MetricsPanel({ authHeaders, onBack }: MetricsPanelProps) {
+function MetricsPanel({ authHeaders, pollingPaused = false, onBack }: MetricsPanelProps) {
   const { showToast } = useToast();
   const [data, setData] = useState<any>(null);
   const [disabled, setDisabled] = useState(false);
@@ -62,6 +63,21 @@ function MetricsPanel({ authHeaders, onBack }: MetricsPanelProps) {
   useEffect(() => {
     fetchMetrics();
   }, [fetchMetrics]);
+
+  useEffect(() => {
+    if (pollingPaused || disabled) return;
+    const interval = window.setInterval(() => {
+      if (!document.hidden) fetchMetrics();
+    }, 5000);
+    const onVisibility = () => {
+      if (!document.hidden) fetchMetrics();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [pollingPaused, disabled, fetchMetrics]);
 
   const handleReset = async () => {
     try {
@@ -234,6 +250,42 @@ function MetricsPanel({ authHeaders, onBack }: MetricsPanelProps) {
                         <td>
                           {ep.errors_4xx} / {ep.errors_5xx}
                         </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <h3 style={{ marginTop: "20px", marginBottom: "10px" }}>Subprocesses</h3>
+            <div className="table-scroll">
+              <table className="rules-table">
+                <thead>
+                  <tr>
+                    <th>Binary</th>
+                    <th>Calls</th>
+                    <th>Avg Elapsed (ms)</th>
+                    <th>Max Elapsed (ms)</th>
+                    <th>Total Elapsed (ms)</th>
+                    <th>Errors</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.subprocesses || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="empty">
+                        No subprocess calls recorded in this window yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    (data.subprocesses || []).map((sp: any) => (
+                      <tr key={sp.binary}>
+                        <td><code>{sp.binary}</code></td>
+                        <td>{sp.calls}</td>
+                        <td>{sp.avg_elapsed_ms}</td>
+                        <td>{sp.max_elapsed_ms}</td>
+                        <td>{sp.total_elapsed_ms}</td>
+                        <td>{sp.errors}</td>
                       </tr>
                     ))
                   )}

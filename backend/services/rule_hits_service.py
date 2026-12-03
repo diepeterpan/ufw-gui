@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 import re
 import shutil
+import time
 from typing import Any
+
+from backend.services.metrics_service import record_subprocess
 
 _CHAINS = (
     ("ufw-user-input", "in"),
@@ -26,6 +29,7 @@ _SPORT_RE = re.compile(r"\bspts?:(\d+(?::\d+)?)\b")
 
 
 async def _run_iptables(cmd: list[str], timeout: float = 3.0) -> tuple[int, str]:
+    t0 = time.perf_counter()
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -33,8 +37,11 @@ async def _run_iptables(cmd: list[str], timeout: float = 3.0) -> tuple[int, str]
             stderr=asyncio.subprocess.PIPE,
         )
         stdout_b, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        return proc.returncode or 0, stdout_b.decode("utf-8", errors="replace")
+        rc = proc.returncode or 0
+        record_subprocess(cmd[0], (time.perf_counter() - t0) * 1000.0, failed=rc != 0)
+        return rc, stdout_b.decode("utf-8", errors="replace")
     except (OSError, asyncio.TimeoutError):
+        record_subprocess(cmd[0], (time.perf_counter() - t0) * 1000.0, failed=True)
         return 1, ""
 
 

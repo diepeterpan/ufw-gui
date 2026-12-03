@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.1
+
+### Added
+- **Subprocess Breakdown & Pre-Seeded Routes in `/metrics`:** Pre-populated all registered `/api/*` routes and background tasks at `0` calls on startup/reset, added a **Subprocesses** table (`ufw`, `iptables`, `ip6tables`, `ss`, `dmesg`, container CLIs) showing call counts and elapsed time, and wired `/metrics` to auto-refresh with the global **`⏸ / ▶`** header toggle.
+- **SuperAdmin Shield-Logo Shortcut:** Clicking the Shield logo in the header opens `/metrics` in a new tab for `SuperAdmin` users.
+- **Connections Filter Reset:** Added the standard **Reset** button next to the filter input on **Active Connections** and **Metrics**.
+
+### Fixed
+- **Header & Polling Stability:** Moved the global auto-refresh toggle (`⏸ / ▶`) next to the hamburger menu, memoized `authHeaders` to stop `Hits: On` button flickering, guarded `fetchData` against overlapping 5-second polls, and preserved last good table data on transient API errors.
+- **Screenshot Script:** Fixed `scripts/capture_screenshots.py` to target `button.hamburger-btn[aria-label='Menu']` and wait for the **Rules** view before capturing `ufw-web-2.png`.
+
 ## 2.4.0
 
 ### Added

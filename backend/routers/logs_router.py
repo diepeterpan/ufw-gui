@@ -7,11 +7,13 @@ import logging
 import os
 import re
 import sqlite3
+import time
 
 from fastapi import APIRouter, Depends
 
 from backend.services.auth_service import get_current_user
 from backend.services.database_service import get_stats_last_24h
+from backend.services.metrics_service import record_subprocess
 
 current_user_dependency = Depends(get_current_user)
 logger = logging.getLogger(__name__)
@@ -81,6 +83,7 @@ def _parse_ufw_log_lines(lines: list[str], event_filter: str = "blocks") -> list
 
 async def _read_dmesg_lines() -> list[str] | None:
     """Try reading kernel UFW logs from dmesg; return None if unavailable."""
+    t0 = time.perf_counter()
     try:
         proc = await asyncio.create_subprocess_exec(
             "dmesg",
@@ -89,10 +92,11 @@ async def _read_dmesg_lines() -> list[str] | None:
             stderr=asyncio.subprocess.PIPE,
         )
         stdout, _ = await proc.communicate()
+        record_subprocess("dmesg", (time.perf_counter() - t0) * 1000.0, failed=proc.returncode != 0)
         if proc.returncode == 0:
             return stdout.decode("utf-8", errors="replace").splitlines()
     except OSError:
-        pass
+        record_subprocess("dmesg", (time.perf_counter() - t0) * 1000.0, failed=True)
     return None
 
 

@@ -486,6 +486,7 @@ function App() {
         {view === "metrics" && user?.role === "superadmin" && (
           <MetricsPanel
             authHeaders={authHeaders}
+            pollingPaused={pollingPaused}
             onBack={() => {
               if (window.location.pathname !== "/") {
                 window.history.replaceState(null, "", "/")
