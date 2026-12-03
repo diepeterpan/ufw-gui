@@ -133,6 +133,7 @@ class ActiveConnectionsTests(unittest.IsolatedAsyncioTestCase):
             {"172.18.0.5": "traefik"},
         )
         self.assertEqual(len(docker_rows), 1)
+        self.assertEqual(docker_rows[0]["direction"], "in")
         self.assertEqual(docker_rows[0]["container"], "traefik")
         self.assertEqual(docker_rows[0]["client_address"], "203.0.113.5:54321")
         self.assertEqual(docker_rows[0]["host_address"], "192.168.1.10:443")

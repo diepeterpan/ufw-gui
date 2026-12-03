@@ -30,6 +30,7 @@ interface ConnectionRow {
 
 interface DockerConnectionRow {
   proto: string;
+  direction?: "in" | "out";
   state: string;
   client_address: string;
   host_address: string;
@@ -65,7 +66,7 @@ type SortKey =
   | "container"
   | "matched";
 
-type DockerSortKey = "proto" | "state" | "client" | "host" | "target" | "container";
+type DockerSortKey = "proto" | "direction" | "state" | "client" | "host" | "target" | "container";
 
 function ConnectionsPanel({
   connectionsData,
@@ -136,9 +137,27 @@ function ConnectionsPanel({
         return a.peer_address.localeCompare(b.peer_address) * dir;
       }
       if (sortBy === "matched") {
-        const ra = (a.matched_rules || []).map((m) => `[${m.id}] ${m.action}`).join(", ");
-        const rb = (b.matched_rules || []).map((m) => `[${m.id}] ${m.action}`).join(", ");
-        return ra.localeCompare(rb) * dir;
+        const minId = (row: ConnectionRow) => {
+          const ids = (row.matched_rules || [])
+            .map((m) => Number(m.id))
+            .filter((n) => Number.isFinite(n));
+          return ids.length > 0 ? Math.min(...ids) : Number.MAX_SAFE_INTEGER;
+        };
+        const idA = minId(a);
+        const idB = minId(b);
+        if (idA !== idB) return (idA - idB) * dir;
+        const label = (row: ConnectionRow) => {
+          if ((row.matched_rules || []).length > 0) {
+            return (row.matched_rules || []).map((m) => `[${m.id}] ${m.action}`).join(", ");
+          }
+          const pol = (row.direction === "in" ? defaults?.incoming : defaults?.outgoing)
+            ?.trim()
+            .toLowerCase();
+          return pol && ["allow", "deny", "reject"].includes(pol)
+            ? `Default: ${pol.toUpperCase()}`
+            : "No rule";
+        };
+        return label(a).localeCompare(label(b)) * dir;
       }
       return String(a[sortBy] || "").localeCompare(String(b[sortBy] || "")) * dir;
     });
@@ -161,7 +180,15 @@ function ConnectionsPanel({
   const filteredDockerRows = useMemo(() => {
     const base = needle
       ? dockerRows.filter((r) =>
-          [r.proto, r.state, r.client_address, r.host_address, r.container_address, r.container]
+          [
+            r.proto,
+            r.direction || "",
+            r.state,
+            r.client_address,
+            r.host_address,
+            r.container_address,
+            r.container,
+          ]
             .map((v) => String(v || "").toLowerCase())
             .some((v) => v.includes(needle))
         )
@@ -399,6 +426,9 @@ function ConnectionsPanel({
               <th onClick={() => handleDockerSort("proto")} style={{ cursor: "pointer" }}>
                 Proto{dockerSortIndicator("proto")}
               </th>
+              <th onClick={() => handleDockerSort("direction")} style={{ cursor: "pointer" }}>
+                Direction{dockerSortIndicator("direction")}
+              </th>
               <th onClick={() => handleDockerSort("state")} style={{ cursor: "pointer" }}>
                 State{dockerSortIndicator("state")}
               </th>
@@ -421,6 +451,18 @@ function ConnectionsPanel({
             {filteredDockerRows.map((r, idx) => (
               <tr key={`${r.proto}-${r.client_address}-${r.container_address}-${idx}`}>
                 <td>{r.proto.toUpperCase()}</td>
+                <td>
+                  <span
+                    className={(r.direction || "in") === "in" ? "badge-allow" : "badge"}
+                    title={
+                      (r.direction || "in") === "in"
+                        ? "Inbound DNAT to container"
+                        : "Outbound SNAT/MASQUERADE from container"
+                    }
+                  >
+                    {(r.direction || "in").toUpperCase()}
+                  </span>
+                </td>
                 <td>{r.state}</td>
                 <td className="rule-target">{r.client_address}</td>
                 <td className="rule-target">{r.host_address}</td>
@@ -433,7 +475,7 @@ function ConnectionsPanel({
             ))}
             {filteredDockerRows.length === 0 && (
               <tr>
-                <td colSpan={7} className="empty">
+                <td colSpan={8} className="empty">
                   {connectionsData
                     ? "No active Docker-Proxy / NAT connections found."
                     : "Loading Docker-Proxy / NAT connections..."}

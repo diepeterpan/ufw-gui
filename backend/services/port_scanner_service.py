@@ -644,27 +644,42 @@ def parse_nf_conntrack(
             continue
 
         orig_src, reply_src = srcs[0], srcs[1]
-        orig_dst = dsts[0]
+        orig_dst, reply_dst = dsts[0], dsts[1]
         orig_sport, reply_sport = sports[0], sports[1]
-        orig_dport = dports[0]
+        orig_dport, reply_dport = dports[0], dports[1]
 
-        # DNAT'd inbound flow: host receives on orig_dst:orig_dport, forwards to container reply_src:reply_sport
-        container = ip_to_name.get(reply_src)
-        if not container or orig_dst == reply_src:
-            continue
-
-        docker_rows.append(
-            {
-                "proto": proto,
-                "state": state,
-                "client_address": f"{orig_src}:{orig_sport}",
-                "host_address": f"{orig_dst}:{orig_dport}",
-                "host_port": int(orig_dport) if orig_dport.isdigit() else None,
-                "container_address": f"{reply_src}:{reply_sport}",
-                "container_port": int(reply_sport) if reply_sport.isdigit() else None,
-                "container": container,
-            }
-        )
+        # Inbound DNAT: host receives on orig_dst:orig_dport, forwards to container reply_src:reply_sport
+        in_container = ip_to_name.get(reply_src)
+        out_container = ip_to_name.get(orig_src)
+        if in_container and orig_dst != reply_src:
+            docker_rows.append(
+                {
+                    "proto": proto,
+                    "direction": "in",
+                    "state": state,
+                    "client_address": f"{orig_src}:{orig_sport}",
+                    "host_address": f"{orig_dst}:{orig_dport}",
+                    "host_port": int(orig_dport) if orig_dport.isdigit() else None,
+                    "container_address": f"{reply_src}:{reply_sport}",
+                    "container_port": int(reply_sport) if reply_sport.isdigit() else None,
+                    "container": in_container,
+                }
+            )
+        elif out_container and orig_src != reply_dst:
+            # Outbound SNAT/MASQUERADE: container orig_src:orig_sport -> remote orig_dst:orig_dport
+            docker_rows.append(
+                {
+                    "proto": proto,
+                    "direction": "out",
+                    "state": state,
+                    "client_address": f"{orig_dst}:{orig_dport}",
+                    "host_address": f"{reply_dst}:{reply_dport}",
+                    "host_port": int(reply_dport) if reply_dport.isdigit() else None,
+                    "container_address": f"{orig_src}:{orig_sport}",
+                    "container_port": int(orig_sport) if orig_sport.isdigit() else None,
+                    "container": out_container,
+                }
+            )
     return docker_rows
 
 
