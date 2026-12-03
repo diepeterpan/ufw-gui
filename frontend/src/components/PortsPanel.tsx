@@ -53,6 +53,17 @@ function lowestRuleId(row: PortRow): number {
   return ids.length > 0 ? Math.min(...ids) : Number.MAX_SAFE_INTEGER;
 }
 
+function firewallSortKey(row: PortRow): [number, number, string] {
+  const isDockerProxy = /^docker-proxy\b/i.test(String(row.process || "").trim());
+  if (isDockerProxy) return [1, Number.MAX_SAFE_INTEGER, "Bypasses UFW (Docker NAT)"];
+  if (row.is_loopback) return [2, Number.MAX_SAFE_INTEGER, "Loopback (N/A)"];
+  const minId = lowestRuleId(row);
+  if (minId !== Number.MAX_SAFE_INTEGER) {
+    return [0, minId, ""];
+  }
+  return [3, Number.MAX_SAFE_INTEGER, row.match_status || "none"];
+}
+
 function comparePortRows(a: PortRow, b: PortRow, key: SortKey): number {
   switch (key) {
     case "proto":
@@ -70,10 +81,11 @@ function comparePortRows(a: PortRow, b: PortRow, key: SortKey): number {
     case "container":
       return a.container.localeCompare(b.container, undefined, { numeric: true, sensitivity: "base" });
     case "firewall": {
-      const idA = lowestRuleId(a);
-      const idB = lowestRuleId(b);
+      const [gA, idA, lblA] = firewallSortKey(a);
+      const [gB, idB, lblB] = firewallSortKey(b);
+      if (gA !== gB) return gA - gB;
       if (idA !== idB) return idA - idB;
-      return (a.match_status || "none").localeCompare(b.match_status || "none");
+      return lblA.localeCompare(lblB);
     }
   }
 }
