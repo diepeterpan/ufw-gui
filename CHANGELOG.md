@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.7.0
+
+### Added
+- **Multi-Channel Alerts via Apprise (`Telegram`, `ntfy`, `Slack`, `Discord`, `Email (SMTP)`, `Generic Webhook`, `Custom Apprise URL`):**
+  - Added `apprise==1.9.2` and `backend/services/notification_service.py` with `/app/data/notification_channels.json` persistence, automatic migration of legacy Telegram settings, secret masking, and per-event (`Audit` / `Intrusion`) fan-out across multiple simultaneous channels.
+  - Added `/api/notifications/channels` CRUD + `/test` + `/test-draft` endpoints (`admin_router.py`) and replaced the standalone **Telegram** card in **Settings** (`SettingsPanel.tsx`, `NotificationChannelModal.tsx`) with a **Notification Channels** manager.
+- **Time-Based Rule Schedules:**
+  - Added `backend/services/schedules_service.py` (`/app/data/rule_schedules.json`), `backend/routers/schedules_router.py` (`/api/schedules`), and a 30-second `rule_scheduler` background task (`main.py`) supporting weekly recurring windows (including overnight windows) and optional one-shot expiry timestamps.
+  - Added inline **Attach Schedule Window (optional)** controls in `RuleModal.tsx` and a **Rule Schedules** management table below **Disabled Rules** in `RulesTable.tsx`.
+
 ## 2.6.5
 
 ### Added

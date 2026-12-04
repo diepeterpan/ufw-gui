@@ -21,8 +21,22 @@ from backend.services.disabled_rules_service import (
     remove_disabled_rule,
     save_disabled_rules,
 )
+from backend.services.inactive_rules_service import (
+    get_inactive_rule,
+    load_inactive_rules,
+    remove_inactive_rule,
+    save_inactive_rules,
+    update_inactive_rule,
+)
 from backend.services.recovery_guard import protect_firewall_mutation
 from backend.services.rule_hits_service import get_rule_hit_counters
+from backend.services.schedules_service import (
+    _norm_rule,
+    load_schedules,
+    reconcile_schedules_once,
+    save_schedules,
+    validate_schedule_fields,
+)
 from backend.services.subprocess_service import run_ufw
 from backend.services.system_diagnostics import collect_diagnostics
 from backend.utils.validators import (
@@ -991,6 +1005,107 @@ async def list_disabled_rules(user=current_user_dependency):
     return {"disabled_rules": load_disabled_rules()}
 
 
+@router.get("/rules/inactive")
+async def list_inactive_rules(user=current_user_dependency):
+    return {"inactive_rules": load_inactive_rules()}
+
+
+@router.put("/rules/inactive/{inactive_id}")
+@protect_firewall_mutation
+async def edit_inactive_rule(
+    inactive_id: str,
+    payload: dict = Body(...),
+    user=current_user_dependency,
+):
+    item = get_inactive_rule(inactive_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Inactive rule not found")
+
+    rule_dict = payload.get("rule") if isinstance(payload.get("rule"), dict) else payload
+    args = _rule_dict_to_args(rule_dict)
+    detach_schedule = bool(payload.get("detach_schedule", False))
+    schedule_id = str(payload.get("schedule_id") or item.get("schedule_id") or "")
+
+    if detach_schedule:
+        # Detach this inactive rule from its schedule and immediately re-enable in UFW
+        schedules = load_schedules()
+        changed = False
+        for s in schedules:
+            before = len(s.get("rules") or [])
+            s["rules"] = [
+                b for b in (s.get("rules") or []) if b.get("inactive_rule_id") != inactive_id
+            ]
+            if len(s["rules"]) != before:
+                changed = True
+        if changed:
+            save_schedules(schedules)
+        await run_ufw(*args)
+        remove_inactive_rule(inactive_id)
+        log_action(user["username"], "ACTIVATE_INACTIVE_RULE", f"InactiveID: {inactive_id}")
+        return {"status": "activated"}
+
+    updated = update_inactive_rule(inactive_id, rule_export=rule_dict)
+    sched_payload = payload.get("schedule")
+    if isinstance(sched_payload, dict):
+        schedules = load_schedules()
+        # Update binding rule and optionally switch/update schedule
+        for s in schedules:
+            for b in s.get("rules") or []:
+                if b.get("inactive_rule_id") == inactive_id:
+                    b["rule"] = rule_dict
+        target_sched = next(
+            (
+                s
+                for s in schedules
+                if (schedule_id and s.get("id") == schedule_id)
+                or any(b.get("inactive_rule_id") == inactive_id for b in (s.get("rules") or []))
+            ),
+            None,
+        )
+        if target_sched is not None and sched_payload.get("name"):
+            try:
+                clean_name, clean_days, clean_start, clean_end, clean_exp = validate_schedule_fields(
+                    sched_payload.get("name", ""),
+                    sched_payload.get("days", []),
+                    sched_payload.get("start_time", ""),
+                    sched_payload.get("end_time", ""),
+                    sched_payload.get("expires_at"),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            target_sched["name"] = clean_name
+            target_sched["enabled"] = bool(sched_payload.get("enabled", True))
+            target_sched["days"] = clean_days
+            target_sched["start_time"] = clean_start
+            target_sched["end_time"] = clean_end
+            target_sched["expires_at"] = clean_exp
+        save_schedules(schedules)
+        await reconcile_schedules_once()
+
+    log_action(user["username"], "EDIT_INACTIVE_RULE", f"InactiveID: {inactive_id}")
+    return {"inactive_rule": updated}
+
+
+@router.delete("/rules/inactive/{inactive_id}")
+async def delete_inactive_rule_entry(inactive_id: str, user=current_user_dependency):
+    item = get_inactive_rule(inactive_id)
+    if item is None or not remove_inactive_rule(inactive_id):
+        raise HTTPException(status_code=404, detail="Inactive rule not found")
+    schedules = load_schedules()
+    changed = False
+    for s in schedules:
+        before = len(s.get("rules") or [])
+        s["rules"] = [
+            b for b in (s.get("rules") or []) if b.get("inactive_rule_id") != inactive_id
+        ]
+        if len(s["rules"]) != before:
+            changed = True
+    if changed:
+        save_schedules(schedules)
+    log_action(user["username"], "DELETE_INACTIVE_RULE", f"InactiveID: {inactive_id}")
+    return {"deleted": True, "id": inactive_id}
+
+
 @router.post("/rule/{rule_id}/disable")
 @protect_firewall_mutation
 async def disable_rule(
@@ -1137,7 +1252,12 @@ async def bulk_disable_rules(
 async def export_rules(user=current_user_dependency):
     data = await get_rules(user=user)
     exported = [_rule_to_export_dict(r) for r in data.get("rules", [])]
-    return {"rules": exported, "disabled_rules": load_disabled_rules()}
+    return {
+        "rules": exported,
+        "disabled_rules": load_disabled_rules(),
+        "inactive_rules": load_inactive_rules(),
+        "schedules": load_schedules(),
+    }
 
 
 @router.post("/rules/import")
@@ -1146,6 +1266,8 @@ async def import_rules(
     rules: list[dict] = Body(...),
     enable_after: bool = Body(False),
     disabled_rules: list[dict] | None = Body(None),
+    inactive_rules: list[dict] | None = Body(None),
+    schedules: list[dict] | None = Body(None),
     if_match: str | None = Header(default=None, alias="If-Match"),
     user=current_user_dependency,
 ):
@@ -1179,12 +1301,87 @@ async def import_rules(
                 }
             )
 
+    validated_inactive: list[dict] = []
+    if isinstance(inactive_rules, list):
+        for idx, item in enumerate(inactive_rules):
+            if not isinstance(item, dict) or not isinstance(item.get("rule"), dict):
+                raise HTTPException(status_code=400, detail=f"Invalid inactive_rules entry at index {idx}.")
+            _rule_dict_to_args(item["rule"])
+            validated_inactive.append(
+                {
+                    "id": str(item.get("id") or f"inact_{idx}"),
+                    "rule": item["rule"],
+                    "original_position": int(item.get("original_position") or 1),
+                    "inactive_rules_hash": str(item.get("inactive_rules_hash") or ""),
+                    "schedule_id": str(item.get("schedule_id") or ""),
+                    "inactivated_at": str(item.get("inactivated_at") or ""),
+                    "inactivated_by": str(item.get("inactivated_by") or user["username"]),
+                    "to": str(item.get("to") or ""),
+                    "action": str(item.get("action") or ""),
+                    "from": str(item.get("from") or ""),
+                    "interface": str(item.get("interface") or ""),
+                    "in_interface": str(item.get("in_interface") or ""),
+                    "out_interface": str(item.get("out_interface") or ""),
+                    "log_mode": str(item.get("log_mode") or ""),
+                    "comment": str(item.get("comment") or ""),
+                }
+            )
+
+    validated_schedules: list[dict] = []
+    if isinstance(schedules, list):
+        for idx, item in enumerate(schedules):
+            if not isinstance(item, dict):
+                raise HTTPException(status_code=400, detail=f"Invalid schedules entry at index {idx}.")
+            try:
+                clean_name, clean_days, clean_start, clean_end, clean_exp = validate_schedule_fields(
+                    item.get("name", ""),
+                    item.get("days", []),
+                    item.get("start_time", ""),
+                    item.get("end_time", ""),
+                    item.get("expires_at"),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid schedule at index {idx}: {exc}")
+            raw_bindings = item.get("rules")
+            bindings: list[dict] = []
+            if isinstance(raw_bindings, list):
+                for b in raw_bindings:
+                    if not isinstance(b, dict) or not isinstance(b.get("rule"), dict):
+                        raise HTTPException(status_code=400, detail=f"Invalid schedule rule binding at index {idx}.")
+                    _rule_dict_to_args(b["rule"])
+                    bindings.append({"rule": b["rule"], "inactive_rule_id": b.get("inactive_rule_id")})
+            elif isinstance(item.get("rule"), dict):
+                _rule_dict_to_args(item["rule"])
+                bindings.append({"rule": item["rule"], "inactive_rule_id": item.get("inactive_rule_id")})
+            else:
+                raise HTTPException(status_code=400, detail=f"Invalid schedules entry at index {idx}.")
+            validated_schedules.append(
+                {
+                    "id": str(item.get("id") or f"sched_{idx}"),
+                    "name": clean_name,
+                    "enabled": bool(item.get("enabled", True)),
+                    "days": clean_days,
+                    "start_time": clean_start,
+                    "end_time": clean_end,
+                    "expires_at": clean_exp,
+                    "rules": bindings,
+                    "last_state": item.get("last_state"),
+                    "last_transition_at": str(item.get("last_transition_at") or ""),
+                    "created_by": str(item.get("created_by") or user["username"]),
+                    "created_at": str(item.get("created_at") or ""),
+                }
+            )
+
     await run_ufw("--force", "reset")
     for args in validated_args:
         await run_ufw(*args)
     if enable_after:
         await run_ufw("--force", "enable")
     save_disabled_rules(validated_disabled)
+    if isinstance(inactive_rules, list):
+        save_inactive_rules(validated_inactive)
+    if isinstance(schedules, list):
+        save_schedules(validated_schedules)
 
     log_action(
         user["username"],
@@ -1197,6 +1394,10 @@ async def import_rules(
     }
     if isinstance(disabled_rules, list):
         result["disabled_imported"] = len(validated_disabled)
+    if isinstance(inactive_rules, list):
+        result["inactive_imported"] = len(validated_inactive)
+    if isinstance(schedules, list):
+        result["schedules_imported"] = len(validated_schedules)
     return result
 
 

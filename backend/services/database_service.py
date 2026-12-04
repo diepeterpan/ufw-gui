@@ -242,32 +242,35 @@ def shutdown_db():
 
 def _send_tg_alert(username: str, action: str, details: str):
     config_file = f"{DATA_DIR}/config.json"
+    cfg: dict = {}
     try:
-        if not os.path.exists(config_file):
-            return
-        with open(config_file, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
+        if os.path.exists(config_file):
+            with open(config_file, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                cfg = loaded
+            else:
+                logger.warning("Alert configuration has an invalid structure.")
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         logger.error(
-            "Could not load Telegram alert configuration (%s).", type(exc).__name__
+            "Could not load alert configuration (%s).", type(exc).__name__
         )
         return
 
-    if not isinstance(cfg, dict):
-        logger.warning("Telegram alert configuration has an invalid structure.")
+    channels_file = os.path.join(DATA_DIR, "notification_channels.json")
+    if os.path.exists(channels_file):
+        from backend.services.notification_service import notify_all
+
+        body = f"User: {username}\nAction: {action}\nDetails: {details}"
+        notify_all(title="UFW Action", body=body, event_type="audit")
         return
 
-    if not cfg.get("tg_enabled") or not cfg.get("notify_audit", True):
+    if not cfg.get("notify_audit", True) or not cfg.get("tg_enabled"):
         return
 
     token = cfg.get("tg_token")
     chat_id = cfg.get("tg_chat_id")
-    if (
-        not isinstance(token, str)
-        or not token
-        or not isinstance(chat_id, str)
-        or not chat_id
-    ):
+    if not isinstance(token, str) or not token or not isinstance(chat_id, str) or not chat_id:
         return
 
     text = f"🛡️ *UFW Action*\n👤 User: {username}\n🎯 Action: {action}\n📝 Details: {details}"

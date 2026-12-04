@@ -715,6 +715,8 @@ tr.port-match-deny td {
 .modal-card {
   width: 100%;
   max-width: 460px;
+  max-height: 94vh;
+  overflow-y: auto;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 10px;

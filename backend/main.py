@@ -25,6 +25,7 @@ from backend.routers.auth_router import router as auth_router
 from backend.routers.logs_router import router as logs_router
 from backend.routers.ports_router import router as ports_router
 from backend.routers.reload_router import router as reload_router
+from backend.routers.schedules_router import router as schedules_router
 from backend.routers.ufw_router import router as ufw_router
 from backend.services.database_service import (
     init_db,
@@ -33,6 +34,7 @@ from backend.services.database_service import (
 )
 from backend.services.filesystem_service import init_dirs
 from backend.services.log_parser_service import start_intrusion_monitor, start_log_parser
+from backend.services.schedules_service import start_rule_scheduler
 from backend.services.metrics_service import (
     is_metrics_enabled,
     read_cpu_usage,
@@ -92,11 +94,13 @@ _SETUP_ALLOWED_PATHS = {"/api/auth/setup-needed", "/api/auth/setup"}
 
 
 def start_background_monitors(app: FastAPI) -> None:
-    """Start log parser and intrusion monitor tasks once storage is validated."""
+    """Start log parser, intrusion monitor, and rule scheduler tasks once storage is validated."""
     if getattr(app.state, "parser_task", None) is None:
         app.state.parser_task = asyncio.create_task(start_log_parser())
     if getattr(app.state, "intrusion_task", None) is None:
         app.state.intrusion_task = asyncio.create_task(start_intrusion_monitor())
+    if getattr(app.state, "scheduler_task", None) is None:
+        app.state.scheduler_task = asyncio.create_task(start_rule_scheduler())
 
 
 async def ensure_persistent_storage_validated(app: FastAPI) -> None:
@@ -133,6 +137,7 @@ async def lifespan(app: FastAPI):
     app.state.storage_validated = False
     app.state.parser_task = None
     app.state.intrusion_task = None
+    app.state.scheduler_task = None
     try:
         await ensure_persistent_storage_validated(app)
         diagnostics = collect_diagnostics()
@@ -149,7 +154,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         # Clean up background tasks on shutdown
-        for task_attr in ("parser_task", "intrusion_task"):
+        for task_attr in ("parser_task", "intrusion_task", "scheduler_task"):
             task = getattr(app.state, task_attr, None)
             if task is not None:
                 task.cancel()
@@ -166,7 +171,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="UFW-WEB API",
     description="Modern firewall management for Linux via Docker",
-    version="2.6.5",
+    version="2.7.0",
     lifespan=lifespan,
 )
 app.state.storage_validation_lock = asyncio.Lock()
@@ -293,6 +298,7 @@ app.include_router(logs_router)
 app.include_router(admin_router)
 app.include_router(aliases_router)
 app.include_router(reload_router)
+app.include_router(schedules_router)
 
 register_known_routes(
     [
@@ -302,7 +308,11 @@ register_known_routes(
         for method in (route.methods or set())
         if method not in {"HEAD", "OPTIONS"}
     ]
-    + [("BG_TASK", "log_parser"), ("BG_TASK", "intrusion_monitor")]
+    + [
+        ("BG_TASK", "log_parser"),
+        ("BG_TASK", "intrusion_monitor"),
+        ("BG_TASK", "rule_scheduler"),
+    ]
 )
 
 # --- Static Files & SPA Fallback ---

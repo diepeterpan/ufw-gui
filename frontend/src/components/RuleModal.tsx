@@ -21,15 +21,27 @@ export interface RuleFormData {
   log_mode: string;
 }
 
+export interface RuleScheduleDraft {
+  enabled: boolean;
+  scheduleId?: string;
+  name: string;
+  days: number[];
+  start_time: string;
+  end_time: string;
+  expires_at: string;
+}
+
 interface RuleModalProps {
   isOpen: boolean;
   mode: "add" | "edit";
   initialData?: RuleFormData;
+  initialSchedule?: RuleScheduleDraft;
   apps?: string[];
   interfaces?: string[];
   aliases?: AliasItem[];
+  schedules?: any[];
   onClose: () => void;
-  onSubmit: (data: RuleFormData) => void;
+  onSubmit: (data: RuleFormData, scheduleDraft?: RuleScheduleDraft) => void;
 }
 
 const DEFAULT_FORM: RuleFormData = {
@@ -181,9 +193,11 @@ function RuleModal({
   isOpen,
   mode,
   initialData,
+  initialSchedule,
   apps = [],
   interfaces = [],
   aliases = [],
+  schedules = [],
   onClose,
   onSubmit,
 }: RuleModalProps) {
@@ -197,12 +211,32 @@ function RuleModal({
     out_interface: boolean;
   }>({ interface: false, in_interface: false, out_interface: false });
   const [error, setError] = useState<string | null>(null);
+  const [scheduleDraft, setScheduleDraft] = useState<RuleScheduleDraft>({
+    enabled: false,
+    name: "",
+    days: [0, 1, 2, 3, 4],
+    start_time: "08:00",
+    end_time: "18:00",
+    expires_at: "",
+  });
 
   useEffect(() => {
     if (isOpen) {
       const next = initialData ?? DEFAULT_FORM;
       setForm({ ...next, src_alias: next.src_alias || "", dst_alias: next.dst_alias || "" });
       setSrcMode(next.src_alias ? "alias" : "ip");
+      setScheduleDraft(
+        initialSchedule
+          ? { ...initialSchedule }
+          : {
+              enabled: false,
+              name: "",
+              days: [0, 1, 2, 3, 4],
+              start_time: "08:00",
+              end_time: "18:00",
+              expires_at: "",
+            }
+      );
       setDstMode(next.dst_alias ? "alias" : "ip");
       setCustomIfaces({
         interface: Boolean(next.interface && !interfaces.includes(next.interface)),
@@ -227,24 +261,31 @@ function RuleModal({
       setError(validationError);
       return;
     }
+    if (scheduleDraft.enabled && !scheduleDraft.scheduleId && scheduleDraft.days.length === 0) {
+      setError("Select at least one day for the schedule window.");
+      return;
+    }
     setError(null);
     const isRoute = form.direction === "route";
-    onSubmit({
-      ...form,
-      ip: form.direction === "out" ? form.dst_ip : form.src_ip,
-      in_interface:
-        isRoute
-          ? form.in_interface
-          : form.direction === "in"
-            ? form.interface
-            : "",
-      out_interface:
-        isRoute
-          ? form.out_interface
-          : form.direction === "out"
-            ? form.interface
-            : "",
-    });
+    onSubmit(
+      {
+        ...form,
+        ip: form.direction === "out" ? form.dst_ip : form.src_ip,
+        in_interface:
+          isRoute
+            ? form.in_interface
+            : form.direction === "in"
+              ? form.interface
+              : "",
+        out_interface:
+          isRoute
+            ? form.out_interface
+            : form.direction === "out"
+              ? form.interface
+              : "",
+      },
+      scheduleDraft.enabled ? scheduleDraft : undefined
+    );
   };
 
   const renderInterfaceField = (
@@ -294,7 +335,15 @@ function RuleModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        style={{
+          maxWidth: scheduleDraft.enabled ? "880px" : "460px",
+          padding: "14px",
+          transition: "max-width 0.18s ease",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h3>{mode === "add" ? "Add Firewall Rule" : "Edit Firewall Rule"}</h3>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
@@ -308,9 +357,18 @@ function RuleModal({
               {error}
             </p>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "5fr 3fr", gap: "8px" }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: scheduleDraft.enabled ? "1fr 1fr" : "1fr",
+              gap: "16px",
+              alignItems: "start",
+            }}
+          >
             <div className="add-form-col">
-              <label>Action</label>
+              <div style={{ display: "grid", gridTemplateColumns: "5fr 3fr", gap: "8px" }}>
+                <div className="add-form-col">
+                  <label>Action</label>
               <select
                 value={form.action}
                 onChange={(e) => setForm({ ...form, action: e.target.value })}
@@ -547,7 +605,7 @@ function RuleModal({
             )}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "5fr 3fr", gap: "8px", marginTop: "7px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "5fr 3fr", gap: "8px", marginTop: "5px" }}>
             <div className="add-form-col">
               <label>Log (optional)</label>
               <select
@@ -565,13 +623,13 @@ function RuleModal({
           </div>
 
           {form.direction === "route" && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginTop: "7px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginTop: "5px" }}>
               {renderInterfaceField("in_interface", "In Interface (optional)")}
               {renderInterfaceField("out_interface", "Out Interface (optional)")}
             </div>
           )}
 
-          <label style={{ marginTop: "7px" }}>Comment (optional)</label>
+          <label style={{ marginTop: "5px" }}>Comment (optional)</label>
           <input
             value={form.comment}
             readOnly={isCommentLocked}
@@ -586,6 +644,140 @@ function RuleModal({
               Managed by alias tag — comment is locked to preserve sync tracking.
             </span>
           )}
+
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", marginTop: "6px" }}>
+            <input
+              type="checkbox"
+              checked={scheduleDraft.enabled}
+              onChange={(e) => setScheduleDraft({ ...scheduleDraft, enabled: e.target.checked })}
+              style={{ width: "auto" }}
+            />
+            <span>Attach Schedule Window (optional)</span>
+          </label>
+            </div>
+
+            {scheduleDraft.enabled && (
+              <div
+                className="add-form-col"
+                style={{
+                  gap: "10px",
+                  padding: "12px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--border-subtle, rgba(148, 163, 184, 0.25))",
+                }}
+              >
+                <h4 style={{ margin: 0, fontSize: "0.95rem" }}>Schedule Window</h4>
+                {schedules.length > 0 && (
+                  <div className="add-form-col">
+                    <label>Schedule</label>
+                    <select
+                      value={scheduleDraft.scheduleId || "__new__"}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "__new__") {
+                          setScheduleDraft({
+                            enabled: true,
+                            scheduleId: undefined,
+                            name: "",
+                            days: [0, 1, 2, 3, 4],
+                            start_time: "08:00",
+                            end_time: "18:00",
+                            expires_at: "",
+                          });
+                        } else {
+                          const picked = schedules.find((s: any) => s.id === val);
+                          setScheduleDraft({
+                            enabled: true,
+                            scheduleId: val,
+                            name: picked?.name || "",
+                            days: Array.isArray(picked?.days) ? picked.days : [0, 1, 2, 3, 4],
+                            start_time: picked?.start_time || "08:00",
+                            end_time: picked?.end_time || "18:00",
+                            expires_at: picked?.expires_at ? String(picked.expires_at).slice(0, 16) : "",
+                          });
+                        }
+                      }}
+                    >
+                      {schedules.map((s: any) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.start_time}–{s.end_time})
+                        </option>
+                      ))}
+                      <option value="__new__">+ Create new schedule...</option>
+                    </select>
+                  </div>
+                )}
+                {scheduleDraft.scheduleId ? (
+                  <p style={{ margin: 0, fontSize: "0.85em", color: "var(--text-muted)" }}>
+                    Reusing schedule <strong>{scheduleDraft.name}</strong> ({scheduleDraft.start_time}–
+                    {scheduleDraft.end_time}). Edit shared settings in the Rule Schedules table.
+                  </p>
+                ) : (
+                  <>
+                <div className="add-form-col">
+                  <label>Schedule Name</label>
+                  <input
+                    value={scheduleDraft.name}
+                    onChange={(e) => setScheduleDraft({ ...scheduleDraft, name: e.target.value })}
+                    placeholder="e.g. Business Hours"
+                    maxLength={80}
+                  />
+                </div>
+                <div className="add-form-col">
+                  <label>Days of Week</label>
+                  <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, dayIdx) => {
+                      const active = scheduleDraft.days.includes(dayIdx);
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          className={active ? "btn-primary" : "btn-slate"}
+                          style={{ padding: "4px 9px", fontSize: "0.8rem" }}
+                          onClick={() => {
+                            const nextDays = active
+                              ? scheduleDraft.days.filter((d) => d !== dayIdx)
+                              : [...scheduleDraft.days, dayIdx].sort((a, b) => a - b);
+                            setScheduleDraft({ ...scheduleDraft, days: nextDays });
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                  <div className="add-form-col">
+                    <label>Start Time</label>
+                    <input
+                      type="time"
+                      value={scheduleDraft.start_time}
+                      onChange={(e) => setScheduleDraft({ ...scheduleDraft, start_time: e.target.value })}
+                    />
+                  </div>
+                  <div className="add-form-col">
+                    <label>End Time</label>
+                    <input
+                      type="time"
+                      value={scheduleDraft.end_time}
+                      onChange={(e) => setScheduleDraft({ ...scheduleDraft, end_time: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="add-form-col">
+                  <label>Expires At (optional)</label>
+                  <input
+                    type="datetime-local"
+                    value={scheduleDraft.expires_at}
+                    onChange={(e) => setScheduleDraft({ ...scheduleDraft, expires_at: e.target.value })}
+                  />
+                </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="modal-actions">
             <button type="button" className="btn-slate" onClick={onClose}>

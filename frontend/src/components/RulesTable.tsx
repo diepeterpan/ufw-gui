@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { en, useI18n, type MessageKey } from "../i18n";
 import { getBulkRemoveLockoutWarnings, getDeleteRuleLockoutWarnings } from "../utils/lockoutGuard";
+import { ScheduleClockIcon } from "./RuleDetailsModal";
 import { useToast } from "./Toast";
 
 interface RulesTableProps {
   rules: any[];
   disabledRules?: any[];
+  inactiveRules?: any[];
+  schedules?: any[];
+  getRuleSchedule?: (item: any, isDisabled?: boolean) => any;
   rulesHash?: string;
   authHeaders?: Record<string, string>;
   status?: any;
@@ -16,6 +20,7 @@ interface RulesTableProps {
   apiAction: (url: string, method: string, body?: any, extraHeaders?: Record<string, string>) => void;
   onRefresh?: () => void;
   onEdit: (rule: any) => void;
+  onEditInactive?: (item: any) => void;
   onAddRule?: () => void;
   onDownloadRules?: (selectedOnlyRules?: any[]) => void;
 }
@@ -35,6 +40,9 @@ function formatHitBytes(bytes: number): string {
 function RulesTable({
   rules,
   disabledRules = [],
+  inactiveRules = [],
+  schedules = [],
+  getRuleSchedule,
   rulesHash = "",
   authHeaders,
   status,
@@ -45,6 +53,7 @@ function RulesTable({
   apiAction,
   onRefresh,
   onEdit,
+  onEditInactive,
   onAddRule,
   onDownloadRules,
 }: RulesTableProps) {
@@ -55,6 +64,8 @@ function RulesTable({
     name: string;
     rules: any[];
     disabledRules?: any[];
+    inactiveRules?: any[];
+    schedules?: any[];
     hash: string;
   } | null>(null);
   const [enableAfterImport, setEnableAfterImport] = useState(false);
@@ -63,6 +74,14 @@ function RulesTable({
   const isInactive = status?.status === "inactive";
   const isUnavailable = Boolean(status) && !isRunning && !isInactive;
   const [confirmDeleteRule, setConfirmDeleteRule] = useState<any | null>(null);
+  const [confirmDeleteInactive, setConfirmDeleteInactive] = useState<any | null>(null);
+  const [confirmDeleteDisabled, setConfirmDeleteDisabled] = useState<any | null>(null);
+  const [confirmDeleteSchedule, setConfirmDeleteSchedule] = useState<{
+    schedule: any;
+    ruleLabels: string[];
+    hasInactive: boolean;
+  } | null>(null);
+  const [reactivateOnScheduleDelete, setReactivateOnScheduleDelete] = useState(false);
   const [deleteStartHash, setDeleteStartHash] = useState<string>("");
   const [confirmDisableRule, setConfirmDisableRule] = useState<any | null>(null);
   const [disableStartHash, setDisableStartHash] = useState<string>("");
@@ -75,6 +94,15 @@ function RulesTable({
   const [pendingAppendEnable, setPendingAppendEnable] = useState<{
     disabledRule: any;
     detail: string;
+  } | null>(null);
+  const [editingSchedule, setEditingSchedule] = useState<{
+    id: string;
+    name: string;
+    enabled: boolean;
+    days: number[];
+    start_time: string;
+    end_time: string;
+    expires_at: string;
   } | null>(null);
 
   useEffect(() => {
@@ -201,11 +229,21 @@ function RulesTable({
           !Array.isArray(parsed) && Array.isArray(parsed.disabled_rules)
             ? parsed.disabled_rules
             : undefined;
+        const importedInactive =
+          !Array.isArray(parsed) && Array.isArray(parsed.inactive_rules)
+            ? parsed.inactive_rules
+            : undefined;
+        const importedSchedules =
+          !Array.isArray(parsed) && Array.isArray(parsed.schedules)
+            ? parsed.schedules
+            : undefined;
         setEnableAfterImport(isRunning);
         setPendingImport({
           name: file.name,
           rules: rulesList,
           disabledRules: importedDisabled,
+          inactiveRules: importedInactive,
+          schedules: importedSchedules,
           hash: rulesHash,
         });
       } catch {
@@ -547,6 +585,30 @@ function RulesTable({
                         </svg>
                       </span>
                       <span>[{r.id}]</span>
+                      {(() => {
+                        const sched = getRuleSchedule?.(r, false);
+                        if (!sched) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => apiAction(`/api/schedules/${sched.id}/toggle`, "POST")}
+                            title={`Schedule "${sched.name}" (${sched.start_time}–${sched.end_time}) — ${
+                              sched.enabled ? "Enabled (click to pause)" : "Paused (click to resume)"
+                            }`}
+                            aria-label={`Toggle schedule ${sched.name}`}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: "2px",
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                            }}
+                          >
+                            <ScheduleClockIcon enabled={Boolean(sched.enabled)} />
+                          </button>
+                        );
+                      })()}
                     </div>
                   </td>
                 <td className="rule-target">{r.to}</td>
@@ -639,6 +701,110 @@ function RulesTable({
 
       <div style={{ marginTop: "24px" }}>
         <h3 style={{ margin: "0 0 10px", fontSize: "1rem", color: "var(--text-main)" }}>
+          Inactive Rules ({inactiveRules.length})
+        </h3>
+        <div className="table-container">
+          <table className="log-table">
+            <thead>
+              <tr>
+                <th>Orig #</th>
+                <th>{t("rules.to")}</th>
+                <th>{t("rules.action")}</th>
+                <th>{t("rules.from")}</th>
+                <th>Interface</th>
+                <th>Comment</th>
+                <th>Inactivated At</th>
+                <th>{t("rules.manage")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inactiveRules.map((ir: any) => (
+                <tr key={ir.id}>
+                  <td>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <span>{ir.original_position || "-"}</span>
+                      {(() => {
+                        const sched = getRuleSchedule?.(ir, true);
+                        if (!sched) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => apiAction(`/api/schedules/${sched.id}/toggle`, "POST")}
+                            title={`Schedule "${sched.name}" (${sched.start_time}–${sched.end_time}) — ${
+                              sched.enabled ? "Enabled (click to pause)" : "Paused (click to resume)"
+                            }`}
+                            aria-label={`Toggle schedule ${sched.name}`}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: "2px",
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                            }}
+                          >
+                            <ScheduleClockIcon enabled={Boolean(sched.enabled)} />
+                          </button>
+                        );
+                      })()}
+                    </div>
+                  </td>
+                  <td>
+                    {ir.to ||
+                      ir.rule?.app ||
+                      (ir.rule?.port
+                        ? `${ir.rule.port}${ir.rule.proto ? `/${ir.rule.proto}` : ""}`
+                        : "-")}
+                  </td>
+                  <td>{ir.action || ir.rule?.action || "-"}</td>
+                  <td>{ir.from || ir.rule?.src_ip || ir.rule?.ip || "Anywhere"}</td>
+                  <td>
+                    {ir.interface ||
+                      ir.in_interface ||
+                      ir.out_interface ||
+                      ir.rule?.interface ||
+                      ir.rule?.in_interface ||
+                      ir.rule?.out_interface ||
+                      "-"}
+                  </td>
+                  <td>{ir.comment || ir.rule?.comment || "-"}</td>
+                  <td style={{ fontSize: "0.85em", opacity: 0.85 }}>
+                    {ir.inactivated_at ? new Date(ir.inactivated_at).toLocaleString() : "-"}
+                  </td>
+                  <td className="rule-actions">
+                    {onEditInactive && (
+                      <button
+                        type="button"
+                        className="btn-mini-edit"
+                        onClick={() => onEditInactive(ir)}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-mini-ban"
+                      onClick={() => setConfirmDeleteInactive(ir)}
+                    >
+                      {t("rules.delete")}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {inactiveRules.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="empty">
+                    No schedule-inactive rules.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style={{ marginTop: "24px" }}>
+        <h3 style={{ margin: "0 0 10px", fontSize: "1rem", color: "var(--text-main)" }}>
           Disabled Rules ({disabledRules.length})
         </h3>
         <div className="table-container">
@@ -658,7 +824,35 @@ function RulesTable({
             <tbody>
               {disabledRules.map((dr: any) => (
                 <tr key={dr.id}>
-                  <td>{dr.original_position || "-"}</td>
+                  <td>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <span>{dr.original_position || "-"}</span>
+                      {(() => {
+                        const sched = getRuleSchedule?.(dr, true);
+                        if (!sched) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => apiAction(`/api/schedules/${sched.id}/toggle`, "POST")}
+                            title={`Schedule "${sched.name}" (${sched.start_time}–${sched.end_time}) — ${
+                              sched.enabled ? "Enabled (click to pause)" : "Paused (click to resume)"
+                            }`}
+                            aria-label={`Toggle schedule ${sched.name}`}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: "2px",
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                            }}
+                          >
+                            <ScheduleClockIcon enabled={Boolean(sched.enabled)} />
+                          </button>
+                        );
+                      })()}
+                    </div>
+                  </td>
                   <td>
                     {dr.to ||
                       dr.rule?.app ||
@@ -719,7 +913,7 @@ function RulesTable({
                     <button
                       type="button"
                       className="btn-mini-ban"
-                      onClick={() => apiAction(`/api/rules/disabled/${dr.id}`, "DELETE")}
+                      onClick={() => setConfirmDeleteDisabled(dr)}
                     >
                       {t("rules.delete")}
                     </button>
@@ -737,6 +931,416 @@ function RulesTable({
           </table>
         </div>
       </div>
+
+      <div style={{ marginTop: "24px" }}>
+        <h3 style={{ margin: "0 0 10px", fontSize: "1rem", color: "var(--text-main)" }}>
+          Rule Schedules ({schedules.length})
+        </h3>
+        <div className="table-container">
+          <table className="log-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Rules</th>
+                <th>Days &amp; Window</th>
+                <th>Expires</th>
+                <th>Status</th>
+                <th>{t("rules.manage")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {schedules.map((s: any) => {
+                const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+                const daysLabel = Array.isArray(s.days)
+                  ? s.days.map((d: number) => dayNames[d] ?? d).join(", ")
+                  : "-";
+                const bindings = Array.isArray(s.rules) ? s.rules : s.rule ? [{ rule: s.rule }] : [];
+                const formatDirection = (dir: string) => {
+                  const d = String(dir || "in").toLowerCase();
+                  if (d === "out") return "OUT";
+                  if (d === "route") return "FWD";
+                  return "IN";
+                };
+                const ruleLabels = bindings.map((b: any) => {
+                  const br = b?.rule || {};
+                  const actionDir = `${String(br.action || "ALLOW").toUpperCase()} ${formatDirection(br.direction)}`;
+                  const target =
+                    br.app || (br.port ? `${br.port}${br.proto ? `/${br.proto}` : ""}` : "Any");
+                  if (b?.inactive_rule_id) {
+                    const inact = inactiveRules.find((ir: any) => ir.id === b.inactive_rule_id);
+                    const orig = inact?.original_position ?? "?";
+                    return `Inactive (Orig #${orig}) — ${actionDir} ${target}`;
+                  }
+                  const active = rules.find(
+                    (ar: any) =>
+                      String(ar.action || "").toUpperCase() === actionDir &&
+                      String(ar.to || "").includes(target === "Any" ? "" : target)
+                  );
+                  return active
+                    ? `[#${active.id}] ${active.action} ${active.to}`
+                    : `${actionDir} ${target}`;
+                });
+                const st = s.window_state || (s.enabled ? "inactive" : "paused");
+                return (
+                  <tr key={s.id}>
+                    <td>{s.name}</td>
+                    <td>
+                      {ruleLabels.length > 0 ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                          {ruleLabels.map((lbl: string, idx: number) => (
+                            <span key={idx}>{lbl}</span>
+                          ))}
+                        </div>
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+                    <td>
+                      {daysLabel} ({s.start_time}–{s.end_time})
+                    </td>
+                    <td style={{ fontSize: "0.85em", opacity: 0.85 }}>
+                      {s.expires_at ? new Date(s.expires_at).toLocaleString() : "Never"}
+                    </td>
+                    <td>
+                      <span className={st === "active" ? "badge-allow" : "badge"}>
+                        {!s.enabled
+                          ? st === "expired"
+                            ? "Expired"
+                            : "Paused"
+                          : st === "active"
+                            ? "In Window"
+                            : "Outside Window"}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="rule-actions">
+                        <button
+                          type="button"
+                          className="btn-mini-slate"
+                          onClick={() => apiAction(`/api/schedules/${s.id}/toggle`, "POST")}
+                        >
+                          {s.enabled ? "Pause" : "Resume"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-mini-edit"
+                          onClick={() =>
+                            setEditingSchedule({
+                              id: s.id,
+                              name: s.name || "",
+                              enabled: Boolean(s.enabled),
+                              days: Array.isArray(s.days) ? s.days : [0, 1, 2, 3, 4],
+                              start_time: s.start_time || "08:00",
+                              end_time: s.end_time || "18:00",
+                              expires_at: s.expires_at ? String(s.expires_at).slice(0, 16) : "",
+                            })
+                          }
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-mini-ban"
+                          onClick={() => {
+                            const hasInact = bindings.some((b: any) => Boolean(b?.inactive_rule_id));
+                            setReactivateOnScheduleDelete(false);
+                            setConfirmDeleteSchedule({
+                              schedule: s,
+                              ruleLabels,
+                              hasInactive: hasInact,
+                            });
+                          }}
+                        >
+                          {t("rules.delete")}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {schedules.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    No rule schedules configured. Attach a schedule when adding or editing a rule.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {editingSchedule && (
+        <div className="modal-backdrop" onClick={() => setEditingSchedule(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Edit Schedule</h3>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setEditingSchedule(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <form
+              className="add-form-col"
+              style={{ gap: "10px" }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!editingSchedule.name.trim() || editingSchedule.days.length === 0) return;
+                apiAction(`/api/schedules/${editingSchedule.id}`, "PUT", {
+                  name: editingSchedule.name.trim(),
+                  enabled: editingSchedule.enabled,
+                  days: editingSchedule.days,
+                  start_time: editingSchedule.start_time,
+                  end_time: editingSchedule.end_time,
+                  expires_at: editingSchedule.expires_at
+                    ? new Date(editingSchedule.expires_at).toISOString()
+                    : null,
+                });
+                setEditingSchedule(null);
+              }}
+            >
+              <label>Schedule Name</label>
+              <input
+                value={editingSchedule.name}
+                onChange={(e) => setEditingSchedule({ ...editingSchedule, name: e.target.value })}
+                maxLength={80}
+              />
+              <label>Days of Week</label>
+              <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+                {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, dayIdx) => {
+                  const active = editingSchedule.days.includes(dayIdx);
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      className={active ? "btn-primary" : "btn-slate"}
+                      style={{ padding: "4px 9px", fontSize: "0.8rem" }}
+                      onClick={() => {
+                        const nextDays = active
+                          ? editingSchedule.days.filter((d) => d !== dayIdx)
+                          : [...editingSchedule.days, dayIdx].sort((a, b) => a - b);
+                        setEditingSchedule({ ...editingSchedule, days: nextDays });
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                <div className="add-form-col">
+                  <label>Start Time</label>
+                  <input
+                    type="time"
+                    value={editingSchedule.start_time}
+                    onChange={(e) =>
+                      setEditingSchedule({ ...editingSchedule, start_time: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="add-form-col">
+                  <label>End Time</label>
+                  <input
+                    type="time"
+                    value={editingSchedule.end_time}
+                    onChange={(e) =>
+                      setEditingSchedule({ ...editingSchedule, end_time: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+              <label>Expires At (optional)</label>
+              <input
+                type="datetime-local"
+                value={editingSchedule.expires_at}
+                onChange={(e) =>
+                  setEditingSchedule({ ...editingSchedule, expires_at: e.target.value })
+                }
+              />
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn-slate"
+                  onClick={() => setEditingSchedule(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary">
+                  Save
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {confirmDeleteInactive && (
+        <div className="modal-backdrop" onClick={() => setConfirmDeleteInactive(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Confirm Delete Inactive Rule</h3>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setConfirmDeleteInactive(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <p style={{ margin: "0 0 12px", color: "var(--text-main)" }}>
+              Permanently delete inactive rule{" "}
+              <strong>
+                {confirmDeleteInactive.action || confirmDeleteInactive.rule?.action || ""}
+              </strong>{" "}
+              {confirmDeleteInactive.to || confirmDeleteInactive.rule?.port || ""} (Orig #
+              {confirmDeleteInactive.original_position || "?"})? It will also be detached from its
+              schedule.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-slate"
+                onClick={() => setConfirmDeleteInactive(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-warning"
+                onClick={() => {
+                  apiAction(`/api/rules/inactive/${confirmDeleteInactive.id}`, "DELETE");
+                  setConfirmDeleteInactive(null);
+                }}
+              >
+                {t("rules.delete")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDeleteDisabled && (
+        <div className="modal-backdrop" onClick={() => setConfirmDeleteDisabled(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Confirm Delete Disabled Rule</h3>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setConfirmDeleteDisabled(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <p style={{ margin: "0 0 12px", color: "var(--text-main)" }}>
+              Permanently delete disabled rule{" "}
+              <strong>
+                {confirmDeleteDisabled.action || confirmDeleteDisabled.rule?.action || ""}
+              </strong>{" "}
+              {confirmDeleteDisabled.to || confirmDeleteDisabled.rule?.port || ""} (Orig #
+              {confirmDeleteDisabled.original_position || "?"})?
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-slate"
+                onClick={() => setConfirmDeleteDisabled(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-warning"
+                onClick={() => {
+                  apiAction(`/api/rules/disabled/${confirmDeleteDisabled.id}`, "DELETE");
+                  setConfirmDeleteDisabled(null);
+                }}
+              >
+                {t("rules.delete")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDeleteSchedule && (
+        <div className="modal-backdrop" onClick={() => setConfirmDeleteSchedule(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Confirm Delete Schedule</h3>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setConfirmDeleteSchedule(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <p style={{ margin: "0 0 10px", color: "var(--text-main)" }}>
+              Are you sure you want to delete schedule{" "}
+              <strong>{confirmDeleteSchedule.schedule.name}</strong>?
+            </p>
+            {confirmDeleteSchedule.ruleLabels.length > 0 && (
+              <div className="recovery-alert" role="note" style={{ marginBottom: "12px" }}>
+                <strong>Impacted Rule(s):</strong>
+                <ul style={{ margin: "6px 0 0 18px", padding: 0 }}>
+                  {confirmDeleteSchedule.ruleLabels.map((lbl, idx) => (
+                    <li key={idx}>{lbl}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {confirmDeleteSchedule.hasInactive && (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  cursor: "pointer",
+                  marginBottom: "12px",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={reactivateOnScheduleDelete}
+                  onChange={(e) => setReactivateOnScheduleDelete(e.target.checked)}
+                  style={{ width: "auto" }}
+                />
+                <span>Re-activate currently inactive rules in UFW now</span>
+              </label>
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-slate"
+                onClick={() => setConfirmDeleteSchedule(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-warning"
+                onClick={() => {
+                  apiAction(
+                    `/api/schedules/${confirmDeleteSchedule.schedule.id}?reactivate_inactive=${reactivateOnScheduleDelete}`,
+                    "DELETE"
+                  );
+                  setConfirmDeleteSchedule(null);
+                }}
+              >
+                {t("rules.delete")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmDeleteRule && (
         <div className="modal-backdrop" onClick={() => setConfirmDeleteRule(null)}>
@@ -848,6 +1452,8 @@ function RulesTable({
                     {
                       rules: pendingImport.rules,
                       disabled_rules: pendingImport.disabledRules ?? [],
+                      inactive_rules: pendingImport.inactiveRules ?? [],
+                      schedules: pendingImport.schedules ?? [],
                       enable_after: enableAfterImport,
                     },
                     pendingImport.hash ? { "If-Match": pendingImport.hash } : undefined

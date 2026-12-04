@@ -16,6 +16,13 @@ from backend.services.metrics_service import (
     is_metrics_enabled,
     reset_metrics,
 )
+from backend.services.notification_service import (
+    delete_channel,
+    load_channels,
+    mask_channel,
+    test_single_channel,
+    upsert_channel,
+)
 from backend.services.filesystem_service import (
     SNAPSHOT_RESTORE_UNAVAILABLE,
     bump_token_version,
@@ -315,6 +322,114 @@ async def reset_api_metrics(user=current_user_dependency):
         raise HTTPException(status_code=404, detail="Metrics are disabled.")
     reset_metrics()
     return {"status": "reset"}
+
+
+class NotificationChannelSchema(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    type: str = Field(..., min_length=1, max_length=32)
+    enabled: bool = True
+    config: dict = Field(default_factory=dict)
+    events: dict = Field(default_factory=lambda: {"audit": True, "intrusion": True})
+
+
+@router.get("/notifications/channels")
+async def list_notification_channels(user=current_user_dependency):
+    if user["role"] != "superadmin":
+        raise HTTPException(status_code=403)
+    return {"channels": [mask_channel(ch) for ch in load_channels()]}
+
+
+@router.post("/notifications/channels")
+async def create_notification_channel(
+    data: NotificationChannelSchema,
+    user=current_user_dependency,
+):
+    if user["role"] != "superadmin":
+        raise HTTPException(status_code=403)
+    try:
+        saved = upsert_channel(
+            channel_id=None,
+            name=data.name,
+            channel_type=data.type,
+            enabled=data.enabled,
+            config=data.config,
+            events=data.events,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    log_action(user["username"], "CREATE_NOTIFY_CHANNEL", f"{saved['type']}:{saved['name']}")
+    return {"channel": mask_channel(saved)}
+
+
+@router.put("/notifications/channels/{channel_id}")
+async def update_notification_channel(
+    channel_id: str,
+    data: NotificationChannelSchema,
+    user=current_user_dependency,
+):
+    if user["role"] != "superadmin":
+        raise HTTPException(status_code=403)
+    if not any(c.get("id") == channel_id for c in load_channels()):
+        raise HTTPException(status_code=404, detail="Notification channel not found.")
+    try:
+        saved = upsert_channel(
+            channel_id=channel_id,
+            name=data.name,
+            channel_type=data.type,
+            enabled=data.enabled,
+            config=data.config,
+            events=data.events,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    log_action(user["username"], "UPDATE_NOTIFY_CHANNEL", f"{saved['type']}:{saved['name']}")
+    return {"channel": mask_channel(saved)}
+
+
+@router.delete("/notifications/channels/{channel_id}")
+async def remove_notification_channel(channel_id: str, user=current_user_dependency):
+    if user["role"] != "superadmin":
+        raise HTTPException(status_code=403)
+    if not delete_channel(channel_id):
+        raise HTTPException(status_code=404, detail="Notification channel not found.")
+    log_action(user["username"], "DELETE_NOTIFY_CHANNEL", channel_id)
+    return {"deleted": True, "id": channel_id}
+
+
+@router.post("/notifications/channels/{channel_id}/test")
+async def test_saved_notification_channel(channel_id: str, user=current_user_dependency):
+    if user["role"] != "superadmin":
+        raise HTTPException(status_code=403)
+    target = next((c for c in load_channels() if c.get("id") == channel_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Notification channel not found.")
+    try:
+        test_single_channel(
+            target.get("type", ""),
+            target.get("config") or {},
+            name=target.get("name", "Channel"),
+        )
+        return {"status": "success", "message": f"Test alert sent to {target.get('name')}."}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.post("/notifications/test-draft")
+async def test_draft_notification_channel(
+    data: NotificationChannelSchema,
+    user=current_user_dependency,
+):
+    if user["role"] != "superadmin":
+        raise HTTPException(status_code=403)
+    try:
+        test_single_channel(data.type, data.config, name=data.name)
+        return {"status": "success", "message": f"Test alert sent to {data.name}."}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
 
 

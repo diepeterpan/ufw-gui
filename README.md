@@ -33,7 +33,7 @@
 ### 🛡 Security & Reliability
 - **Role-Based Access:** `Admin` (rules & logs) and `SuperAdmin` (firewall control, defaults, logging level, import, users, and notifications), plus self-service password changes.
 - **Audit Logs:** Detailed user action logs.
-- **Telegram Alerts:** Instant notifications of rule changes and intrusion spikes directly to your Telegram.
+- **Multi-Channel Alerts (Apprise):** Instant notifications of rule changes, scheduled transitions, and intrusion spikes across **Telegram**, **ntfy**, **Slack**, **Discord**, **Email (SMTP)**, **Generic Webhooks**, or any **Custom Apprise URL**.
 
 ### ⚠️ Firewall Recovery Behavior
 - The 60-second test mode and automatic rollback endpoints (`/api/reload/test` and `/api/reload/confirm`) have been removed.
@@ -203,7 +203,7 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
   "applicationCategory": "SecurityApplication",
   "applicationSubCategory": "FirewallManagement",
   "operatingSystem": "Linux, Ubuntu, Debian, AlmaLinux",
-  "softwareVersion": "2.6.5",
+  "softwareVersion": "2.7.0",
   "keywords": ["ufw", "firewall", "GUI", "Ubuntu", "Debian", "docker", "web-interface", "security", "Linux", "self-hosted"],
   "author": {"@type": "Organization", "name": "diepeterpan", "url": "https://github.com/diepeterpan"},
   "codeRepository": "https://github.com/diepeterpan/ufw-web",
@@ -297,7 +297,7 @@ docker run --rm --network container:ufw-web-test-ui \
 
 ---
 
-## Features & UI Overview (v2.6.5)
+## Features & UI Overview (v2.7.0)
 
 - **Header & Account**:
   - Shield logo/favicon (clickable for `SuperAdmin` to open `/metrics` in a new tab), current screen indicator, **Change Password** modal (for the signed-in user), **Logout**, a **`⏸ / ▶`** auto-refresh toggle (pauses/resumes 5-second polling and auto-pauses when the browser tab is hidden), and a hamburger menu (`Dashboard`, `Configure`, `Rules`, `Aliases`, `Logs`, `Listening`, `Connections`, `Settings`) with role-based visibility (`Admin` vs `SuperAdmin`).
@@ -316,6 +316,7 @@ docker run --rm --network container:ufw-web-test-ui \
 - **Rules**:
   - **Rules** table with **Import** (`SuperAdmin` only) / **Export** (`ufw-rules.json`, including `disabled_rules`), **`Hits: Off / Hits: On`** toggle (`GET /api/rules/hits` via `iptables`/`ip6tables`, auto-refreshing every 5 seconds while active and unpaused), **Quick Ban IP** (`Deny`), **Add** rule modal, **Interface** column, case-insensitive filtering with **Reset**, drag-and-drop rule reordering, multi-select checkboxes (shown when no filter is active) with bulk **Export**, **Disable**, and **Delete** (with SSH/UI lockout warnings; other grid controls and **Hits** are disabled/turned off while selecting), inline **Edit** modal (with **Action** `Allow`/`Deny`/`Reject`/`Limit`, **Direction** `Incoming`/`Outgoing`/`Routed`, **Service** UFW application profiles or **Custom** with **Protocol**, **Source IP**, **Port**, **Destination IP**, **Port**, **Log** `None`/`Log`/`Log All`, **Interface** / **In Interface** & **Out Interface** `Any`/detected/`Custom`, and **Comments**), per-row **Disable** (before **Edit**), **Edit**, and **Delete** confirmations (with last-rule SSH/UI lockout warnings), and **`rules_hash` / `If-Match` (`409 Conflict`)** optimistic concurrency protection on Edit, Disable, Delete, Move, Bulk Actions, and Import.
   - **Disabled Rules** section below active rules backed by `/app/data/disabled_rules.json`, with hash-aware **Enable** (restores exact original position when `rules_hash` matches, or prompts to confirm appending to the bottom if rules changed) and **Delete**.
+  - **Rule Schedules** section below **Disabled Rules** backed by `/app/data/rule_schedules.json` and a 30s background scheduler (`rule_scheduler`), allowing weekly recurring windows (including overnight) and optional one-shot expiry timestamps attached inline in **Add / Edit Rule** with **Pause/Resume** and **Delete** controls.
   - *Note on Hit Counters:* Counters reflect kernel `ufw-user-*` chain packets/bytes since the rule was last loaded/edited or the firewall was reloaded/booted. Traffic to Docker bridge-published ports (e.g., `ports: "443:443"` on a reverse proxy) is routed through Docker's `PREROUTING` / `DOCKER` chains and bypasses `ufw-user-input`, so those UFW rules will report `0 (0 B)`.
 - **Aliases** (`Admin` & `SuperAdmin`):
   - Manage reusable IP/CIDR groups (`/app/data/aliases.json`) with **Add** / **Edit** / **Delete**, entry previews, referencing UFW rule counts, and **Sync Rules** (`POST /api/aliases/{name}/sync`).
@@ -330,7 +331,7 @@ docker run --rm --network container:ufw-web-test-ui \
   - **Audit** tab with case-insensitive filtering.
 - **Settings** (`SuperAdmin` only):
   - **Users** table (**Username**, **Role**, **Manage**) with **Add** / **Edit** (role `Admin`/`SuperAdmin` & password with confirmation, protecting the last `SuperAdmin`) and **Delete** confirmation (protecting `SuperAdmin` accounts).
-  - **Telegram** configuration with global **Enable** toggle, **Save**, and **Test** button.
+  - **Notification Channels** table (**Name**, **Provider**, **Status**, **Test**, **Edit**, **Delete**, plus **Add Channel**) powered by **Apprise** for **Telegram**, **ntfy**, **Slack**, **Discord**, **Email (SMTP)**, **Generic Webhook**, and **Custom Apprise URL** (multiple simultaneous channels supported).
   - **Notifications** for **Audit** alerts and **Intrusion** spike alerts (`% increase in firewall blocks p/m`).
 
 ---

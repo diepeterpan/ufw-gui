@@ -1,16 +1,7 @@
 import { useMemo, useState } from "react";
+import RuleDetailsModal, { type RuleDetailsItem } from "./RuleDetailsModal";
 
-interface MatchedRule {
-  id: string;
-  action: string;
-  to: string;
-  from: string;
-  interface?: string;
-  in_interface?: string;
-  out_interface?: string;
-  log_mode?: string;
-  comment?: string;
-}
+type MatchedRule = RuleDetailsItem;
 
 interface ConnectionRow {
   proto: string;
@@ -598,78 +589,7 @@ function ConnectionsPanel({
       </div>
       )}
 
-      {selectedRule && (
-        <div className="modal-backdrop" onClick={() => setSelectedRule(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>Rule Details [{selectedRule.id}]</h3>
-              <button
-                type="button"
-                className="modal-close"
-                onClick={() => setSelectedRule(null)}
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-            <div className="add-form-col" style={{ gap: "10px" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                <div className="add-form-col">
-                  <label>ID</label>
-                  <input readOnly value={`[${selectedRule.id}]`} />
-                </div>
-                <div className="add-form-col">
-                  <label>Action</label>
-                  <input readOnly value={selectedRule.action || "-"} />
-                </div>
-              </div>
-              <div className="add-form-col">
-                <label>To</label>
-                <input readOnly value={selectedRule.to || "-"} />
-              </div>
-              <div className="add-form-col">
-                <label>From</label>
-                <input readOnly value={selectedRule.from || "-"} />
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                <div className="add-form-col">
-                  <label>Interface</label>
-                  <input
-                    readOnly
-                    value={
-                      selectedRule.in_interface || selectedRule.out_interface
-                        ? [
-                            selectedRule.in_interface ? `in: ${selectedRule.in_interface}` : "",
-                            selectedRule.out_interface ? `out: ${selectedRule.out_interface}` : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" / ")
-                        : selectedRule.interface || "Any"
-                    }
-                  />
-                </div>
-                <div className="add-form-col">
-                  <label>Log</label>
-                  <input readOnly value={selectedRule.log_mode || "None"} />
-                </div>
-              </div>
-              <div className="add-form-col">
-                <label>Comment</label>
-                <input readOnly value={selectedRule.comment || "-"} />
-              </div>
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => setSelectedRule(null)}
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <RuleDetailsModal rule={selectedRule} onClose={() => setSelectedRule(null)} />
     </section>
     </div>
   );

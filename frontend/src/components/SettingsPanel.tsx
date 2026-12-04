@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { useI18n } from "../i18n";
+import NotificationChannelModal, { type NotificationChannelItem } from "./NotificationChannelModal";
 import UserModal, { type UserFormData } from "./UserModal";
 
 interface SettingsPanelProps {
   tgConfig: any;
   setTgConfig: (config: any) => void;
+  channels?: NotificationChannelItem[];
+  authHeaders?: Record<string, string>;
+  onRefresh?: () => void;
   users: any[];
   apiAction: (url: string, method: string, body?: any) => void;
   apiJson: (url: string, method: string, body?: any) => Promise<{ ok: boolean; error?: string }>;
@@ -13,22 +17,28 @@ interface SettingsPanelProps {
 function SettingsPanel({
   tgConfig,
   setTgConfig,
+  channels = [],
+  authHeaders,
+  onRefresh,
   users,
   apiAction,
   apiJson,
 }: SettingsPanelProps) {
   const { t, roleLabel } = useI18n();
-  const [tgMessage, setTgMessage] = useState<{ type: "error" | "success"; text: string } | null>(
+  const [notifyMessage, setNotifyMessage] = useState<string | null>(null);
+  const [channelNotice, setChannelNotice] = useState<{ type: "error" | "success"; text: string } | null>(
     null
   );
-  const [notifyMessage, setNotifyMessage] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [channelModalOpen, setChannelModalOpen] = useState(false);
+  const [channelModalMode, setChannelModalMode] = useState<"add" | "edit">("add");
+  const [editingChannel, setEditingChannel] = useState<NotificationChannelItem | undefined>(undefined);
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [userModalMode, setUserModalMode] = useState<"add" | "edit">("add");
   const [editingUser, setEditingUser] = useState<
     { username: string; role: "admin" | "superadmin" } | undefined
   >(undefined);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<any | null>(null);
+  const [confirmDeleteChannel, setConfirmDeleteChannel] = useState<NotificationChannelItem | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const superadminCount = users.filter((u: any) => u.role === "superadmin").length;
@@ -70,54 +80,57 @@ function SettingsPanel({
     return null;
   };
 
-  const handleSaveTelegram = () => {
-    if (
-      tgConfig.tg_enabled &&
-      ((!tgConfig.tg_token && !tgConfig.tg_token_configured) || !String(tgConfig.tg_chat_id || "").trim())
-    ) {
-      setTgMessage({
-        type: "error",
-        text: "Please enter both a Bot Token and Chat ID before enabling Telegram.",
-      });
-      return;
-    }
-    setTgMessage(null);
-    setDirty(false);
-    apiAction("/api/settings", "POST", tgConfig);
-    setTgMessage({ type: "success", text: "Telegram settings saved." });
+  const handleChannelSubmit = async (data: NotificationChannelItem): Promise<string | null> => {
+    const url =
+      channelModalMode === "add"
+        ? "/api/notifications/channels"
+        : `/api/notifications/channels/${encodeURIComponent(data.id || "")}`;
+    const method = channelModalMode === "add" ? "POST" : "PUT";
+    const res = await apiJson(url, method, data);
+    if (!res.ok) return res.error || "Failed to save notification channel.";
+    setChannelModalOpen(false);
+    setChannelNotice({ type: "success", text: `Saved channel "${data.name}".` });
+    onRefresh?.();
+    return null;
   };
 
-  const handleTestTelegram = async () => {
-    setTgMessage(null);
-    const token = localStorage.getItem("ufw_token");
+  const handleTestDraftChannel = async (
+    data: NotificationChannelItem
+  ): Promise<{ ok: boolean; message: string }> => {
     try {
-      const res = await fetch("/api/settings/test-telegram", {
+      const res = await fetch("/api/notifications/test-draft", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(tgConfig),
+        headers: authHeaders || { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
       });
-      const data = await res.json().catch(() => ({}));
+      const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setTgMessage({
+        return { ok: false, message: String(body?.detail || `Test failed (HTTP ${res.status})`) };
+      }
+      return { ok: true, message: String(body?.message || "Test notification sent.") };
+    } catch {
+      return { ok: false, message: "Backend unreachable." };
+    }
+  };
+
+  const handleTestSavedChannel = async (ch: NotificationChannelItem) => {
+    setChannelNotice(null);
+    try {
+      const res = await fetch(`/api/notifications/channels/${encodeURIComponent(ch.id || "")}/test`, {
+        method: "POST",
+        headers: authHeaders || { "Content-Type": "application/json" },
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setChannelNotice({
           type: "error",
-          text: data.detail || "Failed to send test Telegram message.",
+          text: String(body?.detail || `Test failed (HTTP ${res.status})`),
         });
         return;
       }
-      setTgMessage({
-        type: "success",
-        text: dirty
-          ? "Test Telegram message sent (remember to click Save to persist your changes)."
-          : "Test Telegram message sent.",
-      });
+      setChannelNotice({ type: "success", text: String(body?.message || `Test sent to ${ch.name}.`) });
     } catch {
-      setTgMessage({
-        type: "error",
-        text: "Could not reach the server to test Telegram.",
-      });
+      setChannelNotice({ type: "error", text: "Backend unreachable." });
     }
   };
 
@@ -181,109 +194,141 @@ function SettingsPanel({
         </div>
       </section>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "14px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "14px", alignItems: "start" }}>
       <section className="glass-card">
-        <h2>Telegram</h2>
-        <div className="add-form-col">
-          <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", marginBottom: "6px" }}>
-            <input
-              type="checkbox"
-              checked={Boolean(tgConfig.tg_enabled)}
-              onChange={(e) => {
-                setTgConfig({ ...tgConfig, tg_enabled: e.target.checked });
-                setDirty(true);
-              }}
-              style={{ width: "auto" }}
-            />
-            <span>Enable</span>
-          </label>
-
-          <label>Bot Token</label>
-          <p role="note" style={{ margin: "0 0 4px", fontSize: "0.85em", color: "var(--text-muted)" }}>
-            {tgConfig.tg_token_configured
-              ? t("settings.token_configured")
-              : t("settings.token_missing")}
+        <div className="ufw-status-row" style={{ marginBottom: "10px" }}>
+          <h2 style={{ margin: 0 }}>Channels</h2>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setChannelModalMode("add");
+              setEditingChannel(undefined);
+              setChannelModalOpen(true);
+            }}
+          >
+            Add
+          </button>
+        </div>
+        {channelNotice && (
+          <p
+            className={channelNotice.type === "error" ? "auth-error" : "recovery-notice"}
+            role="status"
+            style={{ textAlign: "left", marginBottom: "10px" }}
+          >
+            {channelNotice.text}
           </p>
-          <input
-            value={tgConfig.tg_token}
-            onChange={(e) => {
-              setTgConfig({ ...tgConfig, tg_token: e.target.value });
-              setDirty(true);
-            }}
-            placeholder={
-              tgConfig.tg_token_configured
-                ? t("settings.token_placeholder_keep")
-                : t("settings.token_placeholder_new")
-            }
-            style={{ maxWidth: "420px" }}
-          />
-          <label>Chat ID</label>
-          <input
-            value={tgConfig.tg_chat_id}
-            onChange={(e) => {
-              setTgConfig({ ...tgConfig, tg_chat_id: e.target.value });
-              setDirty(true);
-            }}
-            placeholder={t("settings.chat_placeholder")}
-            style={{ maxWidth: "240px" }}
-          />
-
-          {tgMessage && (
-            <p
-              className={tgMessage.type === "error" ? "auth-error" : "recovery-notice"}
-              role="alert"
-              style={{ textAlign: "left", marginTop: "6px" }}
-            >
-              {tgMessage.text}
-            </p>
-          )}
-
-          <div style={{ display: "flex", gap: "10px", marginTop: "10px" }}>
-            <button type="button" className="btn-primary" onClick={handleSaveTelegram}>
-              Save
-            </button>
-            <button type="button" className="btn-slate" onClick={handleTestTelegram}>
-              Test
-            </button>
-          </div>
+        )}
+        <div className="table-container">
+          <table className="log-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Provider</th>
+                <th style={{ textAlign: "center" }}>Audit</th>
+                <th style={{ textAlign: "center" }}>Intrusion</th>
+                <th>Status</th>
+                <th>Manage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {channels.map((ch) => (
+                <tr key={ch.id}>
+                  <td>{ch.name}</td>
+                  <td>
+                    <span className="badge">{ch.type.toUpperCase()}</span>
+                  </td>
+                  <td style={{ textAlign: "center", fontWeight: 700 }}>
+                    {ch.events?.audit !== false ? (
+                      <span style={{ color: "#16a34a" }} title="Audit alerts enabled">
+                        ✓
+                      </span>
+                    ) : (
+                      <span style={{ color: "#dc2626" }} title="Audit alerts disabled">
+                        ✕
+                      </span>
+                    )}
+                  </td>
+                  <td style={{ textAlign: "center", fontWeight: 700 }}>
+                    {ch.events?.intrusion !== false ? (
+                      <span style={{ color: "#16a34a" }} title="Intrusion alerts enabled">
+                        ✓
+                      </span>
+                    ) : (
+                      <span style={{ color: "#dc2626" }} title="Intrusion alerts disabled">
+                        ✕
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <span className={ch.enabled ? "badge-allow" : "badge"}>
+                      {ch.enabled ? "Enabled" : "Disabled"}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="rule-actions">
+                      <button
+                        type="button"
+                        className="btn-mini-slate"
+                        onClick={() => handleTestSavedChannel(ch)}
+                      >
+                        Test
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-mini-edit"
+                        onClick={() => {
+                          setChannelModalMode("edit");
+                          setEditingChannel(ch);
+                          setChannelModalOpen(true);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-mini-ban"
+                        onClick={() => setConfirmDeleteChannel(ch)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {channels.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    No channels configured.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
 
       <section className="glass-card">
         <h2>Notifications</h2>
         <div className="add-form-col" style={{ gap: "14px" }}>
-          <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={tgConfig.notify_audit !== undefined ? Boolean(tgConfig.notify_audit) : true}
-              onChange={(e) => setTgConfig({ ...tgConfig, notify_audit: e.target.checked })}
-              style={{ width: "auto" }}
-            />
-            <span>Audit</span>
-          </label>
-
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", margin: 0 }}>
-              <input
-                type="checkbox"
-                checked={Boolean(tgConfig.notify_intrusion)}
-                onChange={(e) => setTgConfig({ ...tgConfig, notify_intrusion: e.target.checked })}
-                style={{ width: "auto" }}
-              />
-              <span>Intrusion</span>
-            </label>
+            <label style={{ margin: 0 }}>Intrusion threshold</label>
             <input
               type="number"
               className="toolbar-control"
               min={1}
-              max={10000}
+              max={100}
               value={tgConfig.intrusion_threshold_pct ?? 25}
-              onChange={(e) =>
-                setTgConfig({ ...tgConfig, intrusion_threshold_pct: Number(e.target.value) || 25 })
-              }
-              style={{ width: "80px" }}
+              onChange={(e) => {
+                const raw = Number(e.target.value);
+                const clamped = Number.isFinite(raw) ? Math.min(100, Math.max(1, raw)) : 25;
+                setTgConfig({ ...tgConfig, intrusion_threshold_pct: clamped });
+              }}
+              style={{ width: "44px", paddingLeft: "6px", paddingRight: "4px", textAlign: "center" }}
             />
-            <span style={{ fontSize: "0.9em", color: "var(--text-muted)" }}>% increase in firewall blocks p/m</span>
+            <span style={{ fontSize: "0.9em", color: "var(--text-muted)" }}>
+              % increase in firewall blocks p/m
+            </span>
           </div>
 
           {notifyMessage && (
@@ -308,6 +353,15 @@ function SettingsPanel({
       </section>
       </div>
 
+      <NotificationChannelModal
+        isOpen={channelModalOpen}
+        mode={channelModalMode}
+        initialData={editingChannel}
+        onClose={() => setChannelModalOpen(false)}
+        onSubmit={handleChannelSubmit}
+        onTestDraft={handleTestDraftChannel}
+      />
+
       <UserModal
         isOpen={userModalOpen}
         mode={userModalMode}
@@ -316,6 +370,50 @@ function SettingsPanel({
         onClose={() => setUserModalOpen(false)}
         onSubmit={handleUserModalSubmit}
       />
+
+      {confirmDeleteChannel && (
+        <div className="modal-backdrop" onClick={() => setConfirmDeleteChannel(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Confirm Delete Channel</h3>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setConfirmDeleteChannel(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <p style={{ margin: "0 0 12px", color: "var(--text-main)" }}>
+              Are you sure you want to delete notification channel{" "}
+              <strong>{confirmDeleteChannel.name}</strong> ({confirmDeleteChannel.type.toUpperCase()})?
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-slate"
+                onClick={() => setConfirmDeleteChannel(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-warning"
+                onClick={() => {
+                  apiAction(
+                    `/api/notifications/channels/${encodeURIComponent(confirmDeleteChannel.id || "")}`,
+                    "DELETE"
+                  );
+                  setConfirmDeleteChannel(null);
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmDeleteUser && (
         <div className="modal-backdrop" onClick={() => setConfirmDeleteUser(null)}>

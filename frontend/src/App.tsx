@@ -58,6 +58,7 @@ function App() {
   const [diagnostics, setDiagnostics] = useState<any>(null)
   const [rules, setRules] = useState<any[]>([])
   const [disabledRules, setDisabledRules] = useState<any[]>([])
+  const [inactiveRules, setInactiveRules] = useState<any[]>([])
   const [rulesHash, setRulesHash] = useState<string>("")
   const [apps, setApps] = useState<string[]>([])
   const [interfaces, setInterfaces] = useState<string[]>([])
@@ -87,6 +88,8 @@ function App() {
     notify_intrusion: false,
     intrusion_threshold_pct: 25,
   })
+  const [notifyChannels, setNotifyChannels] = useState<any[]>([])
+  const [schedules, setSchedules] = useState<any[]>([])
 
   const authHeaders = useMemo(
     () => ({ "Authorization": "Bearer " + token, "Content-Type": "application/json" }),
@@ -253,6 +256,10 @@ function App() {
         if (!disabledRes.__error && Array.isArray(disabledRes.disabled_rules)) {
           setDisabledRules(disabledRes.disabled_rules)
         }
+        const inactiveRes = await f("/api/rules/inactive")
+        if (!inactiveRes.__error && Array.isArray(inactiveRes.inactive_rules)) {
+          setInactiveRules(inactiveRes.inactive_rules)
+        }
         const logsRes = await f("/api/logs")
         if (!logsRes.__error) setLogSource(logsRes.source || "none")
         const statsRes = await f("/api/stats")
@@ -269,6 +276,10 @@ function App() {
         if (!disabledRes.__error && Array.isArray(disabledRes.disabled_rules)) {
           setDisabledRules(disabledRes.disabled_rules)
         }
+        const inactiveRes = await f("/api/rules/inactive")
+        if (!inactiveRes.__error && Array.isArray(inactiveRes.inactive_rules)) {
+          setInactiveRules(inactiveRes.inactive_rules)
+        }
         const appsRes = await f("/api/apps")
         if (!appsRes.__error) setApps(appsRes.apps || [])
         const ifacesRes = await f("/api/interfaces")
@@ -276,6 +287,10 @@ function App() {
         const aliasesRes = await f("/api/aliases")
         if (!aliasesRes.__error && Array.isArray(aliasesRes.aliases)) {
           setAliases(aliasesRes.aliases)
+        }
+        const schedRes = await f("/api/schedules")
+        if (!schedRes.__error && Array.isArray(schedRes.schedules)) {
+          setSchedules(schedRes.schedules)
         }
       }
 
@@ -289,9 +304,17 @@ function App() {
         if (!disabledRes.__error && Array.isArray(disabledRes.disabled_rules)) {
           setDisabledRules(disabledRes.disabled_rules)
         }
+        const inactiveRes = await f("/api/rules/inactive")
+        if (!inactiveRes.__error && Array.isArray(inactiveRes.inactive_rules)) {
+          setInactiveRules(inactiveRes.inactive_rules)
+        }
         const aliasesRes = await f("/api/aliases")
         if (!aliasesRes.__error && Array.isArray(aliasesRes.aliases)) {
           setAliases(aliasesRes.aliases)
+        }
+        const schedRes = await f("/api/schedules")
+        if (!schedRes.__error && Array.isArray(schedRes.schedules)) {
+          setSchedules(schedRes.schedules)
         }
       }
 
@@ -335,6 +358,10 @@ function App() {
         if (!disabledRes.__error && Array.isArray(disabledRes.disabled_rules)) {
           setDisabledRules(disabledRes.disabled_rules)
         }
+        const inactiveRes = await f("/api/rules/inactive")
+        if (!inactiveRes.__error && Array.isArray(inactiveRes.inactive_rules)) {
+          setInactiveRules(inactiveRes.inactive_rules)
+        }
         const logStatus = await f("/api/logging")
         if (!logStatus.__error) setLoggingLevel(logStatus.level || "off")
       }
@@ -342,6 +369,10 @@ function App() {
       if (view === "settings" && user.role === "superadmin") {
         const uData = await f("/api/users")
         if (Array.isArray(uData)) setUsers(uData)
+        const chData = await f("/api/notifications/channels")
+        if (!chData.__error && Array.isArray(chData.channels)) {
+          setNotifyChannels(chData.channels)
+        }
         const settings = await f("/api/settings")
         if (!settings.__error) {
           setTgConfig({
@@ -548,6 +579,8 @@ function App() {
             diagnostics={diagnostics}
             rules={rules}
             disabledRules={disabledRules}
+            inactiveRules={inactiveRules}
+            schedules={schedules}
             rulesHash={rulesHash}
             authHeaders={authHeaders}
             defaults={systemInfo?.ufw?.defaults}
@@ -639,6 +672,9 @@ function App() {
           <SettingsPanel
             tgConfig={tgConfig}
             setTgConfig={setTgConfig}
+            channels={notifyChannels}
+            authHeaders={authHeaders}
+            onRefresh={fetchData}
             users={users}
             apiAction={apiAction}
             apiJson={apiJson}

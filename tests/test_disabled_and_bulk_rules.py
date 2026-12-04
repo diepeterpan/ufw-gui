@@ -11,7 +11,12 @@ from fastapi import HTTPException
 os.environ.setdefault("UFW_GUI_SECRET_KEY", "test-only-secret-key-at-least-32-bytes")
 
 from backend.routers import ufw_router
-from backend.services import disabled_rules_service, filesystem_service
+from backend.services import (
+    disabled_rules_service,
+    filesystem_service,
+    inactive_rules_service,
+    schedules_service,
+)
 
 _STATUS_TWO_RULES = (
     "Status: active\n\n"
@@ -175,6 +180,20 @@ class DisabledAndBulkRulesTests(unittest.IsolatedAsyncioTestCase):
             disabled_rules_hash="abc",
             username="admin",
         )
+        schedules_service.save_schedules(
+            [
+                {
+                    "id": "sched_exp",
+                    "name": "Office",
+                    "enabled": True,
+                    "days": [0, 1],
+                    "start_time": "08:00",
+                    "end_time": "18:00",
+                    "expires_at": "",
+                    "rule": {"action": "allow", "direction": "in", "port": "22", "proto": "tcp"},
+                }
+            ]
+        )
         run_mock = AsyncMock(return_value=_STATUS_ONE_RULE)
         with (
             patch.object(ufw_router, "run_ufw", run_mock),
@@ -185,13 +204,21 @@ class DisabledAndBulkRulesTests(unittest.IsolatedAsyncioTestCase):
             exported = await ufw_router.export_rules(user={"username": "admin", "role": "superadmin"})
             self.assertEqual(len(exported["rules"]), 1)
             self.assertEqual(len(exported["disabled_rules"]), 1)
+            self.assertEqual(len(exported["inactive_rules"]), 0)
+            self.assertEqual(len(exported["schedules"]), 1)
 
             res = await ufw_router.import_rules(
                 rules=[],
                 enable_after=False,
                 disabled_rules=[],
+                inactive_rules=[],
+                schedules=exported["schedules"],
                 if_match=None,
                 user={"username": "admin", "role": "superadmin"},
             )
             self.assertEqual(res["disabled_imported"], 0)
+            self.assertEqual(res["inactive_imported"], 0)
+            self.assertEqual(res["schedules_imported"], 1)
             self.assertEqual(disabled_rules_service.load_disabled_rules(), [])
+            self.assertEqual(inactive_rules_service.load_inactive_rules(), [])
+            self.assertEqual(len(schedules_service.load_schedules()), 1)

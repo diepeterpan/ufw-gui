@@ -133,11 +133,11 @@ def check_intrusion_spike(
 
 
 async def start_intrusion_monitor():
-    """Every 60s, check UFW block count vs previous minute and alert via Telegram on spike."""
+    """Every 60s, check UFW block count vs previous minute and alert via configured channels on spike."""
     import time
-    import requests
     from backend.routers.logs_router import get_ufw_logs
     from backend.services.filesystem_service import load_config
+    from backend.services.notification_service import load_channels, notify_all
 
     prev_count = None
     last_alert_ts = 0.0
@@ -146,14 +146,19 @@ async def start_intrusion_monitor():
         await asyncio.sleep(60)
         try:
             async with track_background_task("intrusion_monitor"):
-                cfg = load_config()
-                if not isinstance(cfg, dict) or not cfg.get("tg_enabled") or not cfg.get("notify_intrusion"):
+                channels = load_channels()
+                has_intrusion_sub = any(
+                    ch.get("enabled", True) and (ch.get("events") or {}).get("intrusion", True)
+                    for ch in channels
+                )
+                if not has_intrusion_sub:
                     prev_count = None
                     continue
 
+                cfg = load_config()
                 logs_data = await get_ufw_logs(user={"username": "system", "role": "superadmin"})
                 curr_count = len(logs_data.get("logs", []))
-                threshold_pct = int(cfg.get("intrusion_threshold_pct", 25))
+                threshold_pct = int(cfg.get("intrusion_threshold_pct", 25)) if isinstance(cfg, dict) else 25
 
                 now_ts = time.monotonic()
                 if (
@@ -161,20 +166,12 @@ async def start_intrusion_monitor():
                     and (now_ts - last_alert_ts) >= cooldown_seconds
                     and check_intrusion_spike(prev_count, curr_count, threshold_pct)
                 ):
-                    token = cfg.get("tg_token")
-                    chat_id = cfg.get("tg_chat_id")
-                    if isinstance(token, str) and token and isinstance(chat_id, str) and chat_id:
-                        pct = ((curr_count - prev_count) / prev_count) * 100.0
-                        text = (
-                            f"🚨 *UFW Intrusion Alert*\n"
-                            f"Blocked packets increased by {pct:.1f}% "
-                            f"({prev_count} → {curr_count}, threshold: {threshold_pct}%)."
-                        )
-                        requests.post(
-                            f"https://api.telegram.org/bot{token}/sendMessage",
-                            json={"chat_id": chat_id, "text": text, "parse_mode": "Markdown"},
-                            timeout=5,
-                        )
+                    pct = ((curr_count - prev_count) / prev_count) * 100.0
+                    body = (
+                        f"Blocked packets increased by {pct:.1f}% "
+                        f"({prev_count} → {curr_count}, threshold: {threshold_pct}%)."
+                    )
+                    if await asyncio.to_thread(notify_all, "UFW Intrusion Alert", body, "intrusion"):
                         last_alert_ts = now_ts
                 prev_count = curr_count
         except Exception as exc:
