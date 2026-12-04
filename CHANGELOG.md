@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.5
+
+### Added
+- **Per-Connection Traffic Counters (`Connections`):**
+  - Added a **`Counters: Off / On`** toggle in **Connections** (`ConnectionsPanel.tsx`, `App.tsx`) that switches `/api/connections` & `/api/connections/refresh` (`?counters=true`) to a **5-second** cache TTL when enabled (10s when off).
+  - Added a sortable **Traffic** column (`↓ <bytes_in> / ↑ <bytes_out>` with packet counts in the hover tooltip) to both **Host Connections** and **Docker-Proxy** tabs.
+  - Implemented hybrid counter collection in `backend/services/port_scanner_service.py`: uses `/proc/net/nf_conntrack` `packets`/`bytes` (TCP & UDP) when `net.netfilter.nf_conntrack_acct=1` is enabled on the host, and falls back to `ss -tupni` (`bytes_received` / `bytes_acked` / `segs_in` / `segs_out`) for Host TCP connections when `acct=0`, showing a host `sysctl` tip on **Docker-Proxy** when `nf_conntrack_acct=0`.
+
 ## 2.6.3
 
 ### Fixed

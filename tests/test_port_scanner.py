@@ -165,3 +165,52 @@ async def test_ports_router_endpoints():
 
         res_refresh = await ports_router.refresh_listening_ports(user={"username": "admin", "role": "admin"})
         assert res_refresh["rows"][0]["match_status"] == "allow"
+
+
+def test_parse_ss_connections_with_tcp_info_counters():
+    sample_ss = (
+        "Netid State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\n"
+        'tcp   ESTAB  0      0      10.0.0.5:443       203.0.113.10:55123 users:(("nginx",pid=200,fd=12))\n'
+        "\t cubic wscale:7,7 rto:204 bytes_acked:4096 bytes_received:1024 segs_out:15 segs_in:9\n"
+    )
+    with patch.object(pss, "_resolve_container_for_pid", return_value="host"):
+        rows = pss.parse_ss_connections_output(sample_ss, {}, {})
+
+    assert len(rows) == 1
+    assert rows[0]["bytes_in"] == 1024
+    assert rows[0]["bytes_out"] == 4096
+    assert rows[0]["packets_in"] == 9
+    assert rows[0]["packets_out"] == 15
+    assert rows[0]["counter_source"] == "ss"
+
+
+def test_parse_conntrack_with_and_without_accounting():
+    with_acct = (
+        "ipv4 2 tcp 6 431999 ESTABLISHED "
+        "src=198.51.100.20 dst=10.0.0.5 sport=51000 dport=8443 packets=12 bytes=2400 "
+        "src=172.18.0.5 dst=198.51.100.20 sport=443 dport=51000 packets=18 bytes=9600 [ASSURED]\n"
+    )
+    docker_rows, host_counters, acct_enabled = pss._parse_conntrack_with_counters(
+        with_acct, {"172.18.0.5": "web-proxy"}
+    )
+    assert acct_enabled is True
+    assert len(docker_rows) == 1
+    assert docker_rows[0]["packets_in"] == 12
+    assert docker_rows[0]["bytes_in"] == 2400
+    assert docker_rows[0]["packets_out"] == 18
+    assert docker_rows[0]["bytes_out"] == 9600
+    assert docker_rows[0]["counter_source"] == "conntrack"
+    assert ("tcp", "10.0.0.5", 8443, "198.51.100.20", 51000) in host_counters
+
+    without_acct = (
+        "ipv4 2 tcp 6 431999 ESTABLISHED "
+        "src=198.51.100.20 dst=10.0.0.5 sport=51000 dport=8443 "
+        "src=172.18.0.5 dst=198.51.100.20 sport=443 dport=51000 [ASSURED]\n"
+    )
+    docker_rows_no, host_counters_no, acct_no = pss._parse_conntrack_with_counters(
+        without_acct, {"172.18.0.5": "web-proxy"}
+    )
+    assert acct_no is False
+    assert len(docker_rows_no) == 1
+    assert "bytes_in" not in docker_rows_no[0]
+    assert host_counters_no == {}

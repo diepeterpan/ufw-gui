@@ -71,6 +71,7 @@ function App() {
   const [recoveryStatus, setRecoveryStatus] = useState<any>(null)
   const [portsData, setPortsData] = useState<any>(null)
   const [connectionsData, setConnectionsData] = useState<any>(null)
+  const [showConnectionCounters, setShowConnectionCounters] = useState(false)
 
   // Admin state
   const [auditLogs, setAuditLogs] = useState<any[]>([])
@@ -308,7 +309,7 @@ function App() {
       if (view === "connections") {
         const sysRes = await f("/api/system-info")
         if (!sysRes.__error) setSystemInfo(sysRes)
-        const connRes = await f("/api/connections")
+        const connRes = await f(`/api/connections?counters=${showConnectionCounters}`)
         if (!connRes.__error) setConnectionsData(connRes)
       }
 
@@ -385,7 +386,7 @@ function App() {
         document.removeEventListener("visibilitychange", onVisibility)
       }
     }
-  }, [token, user, view, logEventFilter, pollingPaused])
+  }, [token, user, view, logEventFilter, pollingPaused, showConnectionCounters])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -593,11 +594,16 @@ function App() {
           <ConnectionsPanel
             connectionsData={connectionsData}
             defaults={systemInfo?.ufw?.defaults}
+            showCounters={showConnectionCounters}
+            onToggleCounters={() => setShowConnectionCounters((prev) => !prev)}
             onRefresh={async () => {
-              const res = await fetch("/api/connections/refresh", {
-                method: "POST",
-                headers: authHeaders,
-              })
+              const res = await fetch(
+                `/api/connections/refresh?counters=${showConnectionCounters}`,
+                {
+                  method: "POST",
+                  headers: authHeaders,
+                }
+              )
               if (res.ok) {
                 setConnectionsData(await res.json())
               }

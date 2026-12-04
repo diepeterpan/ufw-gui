@@ -545,9 +545,25 @@ async def run_port_scan() -> dict[str, Any]:
 
 
 _CONNECTIONS_CACHE_TTL = 10.0
+_CONNECTIONS_COUNTERS_CACHE_TTL = 5.0
 _connections_cache: dict[str, Any] | None = None
 _connections_cache_ts: float = 0.0
+_connections_cache_with_counters: bool = False
 _connections_lock = asyncio.Lock()
+
+
+def _strip_ip_brackets_and_v4mapped(addr: str) -> tuple[str, int | None]:
+    raw = str(addr or "").strip()
+    if ":" not in raw:
+        return raw, None
+    if raw.startswith("["):
+        ip_part, _, port_str = raw[1:].partition("]:")
+    else:
+        ip_part, _, port_str = raw.rpartition(":")
+    if ip_part.startswith("::ffff:"):
+        ip_part = ip_part[7:]
+    port_num = int(port_str) if port_str.isdigit() else None
+    return ip_part, port_num
 
 
 def parse_ss_connections_output(
@@ -555,16 +571,32 @@ def parse_ss_connections_output(
     id_to_name: dict[str, str],
     ip_to_name: dict[str, str],
 ) -> list[dict[str, Any]]:
-    """Parse `ss -tupn` non-listening sockets into structured active connection rows."""
+    """Parse `ss -tupn` / `ss -tupni` non-listening sockets into structured active connection rows."""
     rows: list[dict[str, Any]] = []
     for raw_line in output.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("Netid"):
             continue
         parts = line.split(None, 6)
+        proto_cand = parts[0].lower() if parts else ""
+        if proto_cand not in {"tcp", "udp"}:
+            # Continuation line from `ss -tupni` with kernel tcp_info metrics
+            if rows and rows[-1].get("proto") == "tcp":
+                last = rows[-1]
+                rx_m = re.search(r"\bbytes_received:(\d+)", line)
+                tx_m = re.search(r"\bbytes_acked:(\d+)", line)
+                si_m = re.search(r"\bsegs_in:(\d+)", line)
+                so_m = re.search(r"\bsegs_out:(\d+)", line)
+                if rx_m or tx_m or si_m or so_m:
+                    last["bytes_in"] = int(rx_m.group(1)) if rx_m else None
+                    last["bytes_out"] = int(tx_m.group(1)) if tx_m else None
+                    last["packets_in"] = int(si_m.group(1)) if si_m else None
+                    last["packets_out"] = int(so_m.group(1)) if so_m else None
+                    last["counter_source"] = "ss"
+            continue
         if len(parts) < 6:
             continue
-        proto = parts[0].lower()
+        proto = proto_cand
         state = parts[1]
         if state.upper() == "LISTEN":
             continue
@@ -606,14 +638,14 @@ def parse_ss_connections_output(
 _NF_CONNTRACK_PATH = "/proc/net/nf_conntrack"
 
 
-def parse_nf_conntrack(
+def _parse_conntrack_with_counters(
     output: str,
     ip_to_name: dict[str, str],
-) -> list[dict[str, Any]]:
-    """Parse /proc/net/nf_conntrack for DNAT'd connections into Docker container IPs."""
+) -> tuple[list[dict[str, Any]], dict[tuple[str, str, int, str, int], dict[str, Any]], bool]:
+    """Parse /proc/net/nf_conntrack for Docker NAT rows and host flow counters."""
     docker_rows: list[dict[str, Any]] = []
-    if not ip_to_name:
-        return docker_rows
+    host_counters: dict[tuple[str, str, int, str, int], dict[str, Any]] = {}
+    acct_enabled = False
 
     for raw_line in output.splitlines():
         line = raw_line.strip()
@@ -633,53 +665,108 @@ def parse_nf_conntrack(
         for tok in tokens:
             if "=" in tok:
                 k, v = tok.split("=", 1)
-                if k in {"src", "dst", "sport", "dport"}:
+                if k in {"src", "dst", "sport", "dport", "packets", "bytes"}:
                     kv_pairs.append((k, v))
 
         srcs = [v for k, v in kv_pairs if k == "src"]
         dsts = [v for k, v in kv_pairs if k == "dst"]
         sports = [v for k, v in kv_pairs if k == "sport"]
         dports = [v for k, v in kv_pairs if k == "dport"]
+        pkts = [int(v) for k, v in kv_pairs if k == "packets" and v.isdigit()]
+        bytess = [int(v) for k, v in kv_pairs if k == "bytes" and v.isdigit()]
         if len(srcs) < 2 or len(dsts) < 2 or len(sports) < 2 or len(dports) < 2:
             continue
+
+        has_acct = len(pkts) >= 2 and len(bytess) >= 2
+        if has_acct:
+            acct_enabled = True
 
         orig_src, reply_src = srcs[0], srcs[1]
         orig_dst, reply_dst = dsts[0], dsts[1]
         orig_sport, reply_sport = sports[0], sports[1]
         orig_dport, reply_dport = dports[0], dports[1]
 
+        if has_acct and orig_sport.isdigit() and orig_dport.isdigit():
+            # Index both directions for host `ss` tuple lookup:
+            # orig: orig_src:orig_sport -> orig_dst:orig_dport (packets[0], bytes[0])
+            # reply: reply_src:reply_sport -> reply_dst:reply_dport (packets[1], bytes[1])
+            host_counters[(proto, orig_dst, int(orig_dport), orig_src, int(orig_sport))] = {
+                "packets_in": pkts[0],
+                "bytes_in": bytess[0],
+                "packets_out": pkts[1],
+                "bytes_out": bytess[1],
+                "counter_source": "conntrack",
+            }
+            host_counters[(proto, orig_src, int(orig_sport), orig_dst, int(orig_dport))] = {
+                "packets_in": pkts[1],
+                "bytes_in": bytess[1],
+                "packets_out": pkts[0],
+                "bytes_out": bytess[0],
+                "counter_source": "conntrack",
+            }
+
+        if not ip_to_name:
+            continue
+
         # Inbound DNAT: host receives on orig_dst:orig_dport, forwards to container reply_src:reply_sport
         in_container = ip_to_name.get(reply_src)
         out_container = ip_to_name.get(orig_src)
         if in_container and orig_dst != reply_src:
-            docker_rows.append(
-                {
-                    "proto": proto,
-                    "direction": "in",
-                    "state": state,
-                    "client_address": f"{orig_src}:{orig_sport}",
-                    "host_address": f"{orig_dst}:{orig_dport}",
-                    "host_port": int(orig_dport) if orig_dport.isdigit() else None,
-                    "container_address": f"{reply_src}:{reply_sport}",
-                    "container_port": int(reply_sport) if reply_sport.isdigit() else None,
-                    "container": in_container,
-                }
-            )
+            row: dict[str, Any] = {
+                "proto": proto,
+                "direction": "in",
+                "state": state,
+                "client_address": f"{orig_src}:{orig_sport}",
+                "host_address": f"{orig_dst}:{orig_dport}",
+                "host_port": int(orig_dport) if orig_dport.isdigit() else None,
+                "container_address": f"{reply_src}:{reply_sport}",
+                "container_port": int(reply_sport) if reply_sport.isdigit() else None,
+                "container": in_container,
+            }
+            if has_acct:
+                row.update(
+                    {
+                        "packets_in": pkts[0],
+                        "bytes_in": bytess[0],
+                        "packets_out": pkts[1],
+                        "bytes_out": bytess[1],
+                        "counter_source": "conntrack",
+                    }
+                )
+            docker_rows.append(row)
         elif out_container and orig_src != reply_dst:
             # Outbound SNAT/MASQUERADE: container orig_src:orig_sport -> remote orig_dst:orig_dport
-            docker_rows.append(
-                {
-                    "proto": proto,
-                    "direction": "out",
-                    "state": state,
-                    "client_address": f"{orig_dst}:{orig_dport}",
-                    "host_address": f"{reply_dst}:{reply_dport}",
-                    "host_port": int(reply_dport) if reply_dport.isdigit() else None,
-                    "container_address": f"{orig_src}:{orig_sport}",
-                    "container_port": int(orig_sport) if orig_sport.isdigit() else None,
-                    "container": out_container,
-                }
-            )
+            row = {
+                "proto": proto,
+                "direction": "out",
+                "state": state,
+                "client_address": f"{orig_dst}:{orig_dport}",
+                "host_address": f"{reply_dst}:{reply_dport}",
+                "host_port": int(reply_dport) if reply_dport.isdigit() else None,
+                "container_address": f"{orig_src}:{orig_sport}",
+                "container_port": int(orig_sport) if orig_sport.isdigit() else None,
+                "container": out_container,
+            }
+            if has_acct:
+                row.update(
+                    {
+                        "packets_in": pkts[1],
+                        "bytes_in": bytess[1],
+                        "packets_out": pkts[0],
+                        "bytes_out": bytess[0],
+                        "counter_source": "conntrack",
+                    }
+                )
+            docker_rows.append(row)
+    return docker_rows, host_counters, acct_enabled
+
+
+def parse_nf_conntrack(
+    output: str,
+    ip_to_name: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Parse /proc/net/nf_conntrack for DNAT'd connections into Docker container IPs."""
+    docker_rows, _host_counters, _acct = _parse_conntrack_with_counters(output, ip_to_name)
     return docker_rows
 
 
@@ -691,14 +778,15 @@ def _read_nf_conntrack_text() -> str | None:
         return None
 
 
-async def run_connections_scan() -> dict[str, Any]:
-    """Execute a live `ss -tupn` scan plus /proc/net/nf_conntrack Docker NAT correlation."""
+async def run_connections_scan(include_counters: bool = False) -> dict[str, Any]:
+    """Execute a live `ss -tupn(i)` scan plus /proc/net/nf_conntrack Docker NAT correlation."""
     warnings: list[str] = []
     if not shutil.which("ss"):
         warnings.append("`ss` command (iproute2) is not installed in this environment.")
         return {
             "scanned_at": datetime.now(timezone.utc).isoformat(),
             "warnings": warnings,
+            "conntrack_acct_enabled": False,
             "rows": [],
             "docker_rows": [],
         }
@@ -708,13 +796,15 @@ async def run_connections_scan() -> dict[str, Any]:
 
     id_to_name, ip_to_name, runtime_warnings = await _collect_container_mappings()
     warnings.extend(runtime_warnings)
-    rc, ss_out, ss_err = await _run_cmd(["ss", "-tupn"])
+    ss_args = ["ss", "-tupni"] if include_counters else ["ss", "-tupn"]
+    rc, ss_out, ss_err = await _run_cmd(ss_args)
     if rc != 0:
-        warnings.append(ss_err.strip() or f"`ss -tupn` exited with status {rc}.")
+        warnings.append(ss_err.strip() or f"`{' '.join(ss_args)}` exited with status {rc}.")
         rows: list[dict[str, Any]] = []
     else:
         rows = parse_ss_connections_output(ss_out, id_to_name, ip_to_name)
 
+    conntrack_acct_enabled = False
     conntrack_text = await asyncio.to_thread(_read_nf_conntrack_text)
     if conntrack_text is None:
         docker_rows: list[dict[str, Any]] = []
@@ -723,30 +813,49 @@ async def run_connections_scan() -> dict[str, Any]:
                 "Could not read /proc/net/nf_conntrack; Docker-Proxy / NAT connections unavailable."
             )
     else:
-        docker_rows = parse_nf_conntrack(conntrack_text, ip_to_name)
+        docker_rows, host_counters, conntrack_acct_enabled = _parse_conntrack_with_counters(
+            conntrack_text, ip_to_name
+        )
+        if include_counters and host_counters:
+            for row in rows:
+                local_ip, local_p = _strip_ip_brackets_and_v4mapped(row.get("local_address", ""))
+                peer_ip, peer_p = _strip_ip_brackets_and_v4mapped(row.get("peer_address", ""))
+                if local_p is not None and peer_p is not None:
+                    matched = host_counters.get(
+                        (row.get("proto", ""), local_ip, local_p, peer_ip, peer_p)
+                    )
+                    if matched:
+                        row.update(matched)
 
     return {
         "scanned_at": datetime.now(timezone.utc).isoformat(),
         "warnings": warnings,
+        "conntrack_acct_enabled": conntrack_acct_enabled,
         "rows": rows,
         "docker_rows": docker_rows,
     }
 
 
-async def get_active_connections(force_refresh: bool = False) -> dict[str, Any]:
-    """Return 10s-cached active connections scan or refresh when expired/forced."""
-    global _connections_cache, _connections_cache_ts
+async def get_active_connections(
+    force_refresh: bool = False,
+    include_counters: bool = False,
+) -> dict[str, Any]:
+    """Return cached active connections scan (10s TTL, or 5s when counters are enabled)."""
+    global _connections_cache, _connections_cache_ts, _connections_cache_with_counters
+    ttl = _CONNECTIONS_COUNTERS_CACHE_TTL if include_counters else _CONNECTIONS_CACHE_TTL
     async with _connections_lock:
         now = time.monotonic()
         if (
             not force_refresh
             and _connections_cache is not None
-            and (now - _connections_cache_ts) < _CONNECTIONS_CACHE_TTL
+            and (not include_counters or _connections_cache_with_counters)
+            and (now - _connections_cache_ts) < ttl
         ):
             return {**_connections_cache, "cached": True}
-        fresh = await run_connections_scan()
+        fresh = await run_connections_scan(include_counters=include_counters)
         _connections_cache = fresh
         _connections_cache_ts = time.monotonic()
+        _connections_cache_with_counters = include_counters
         return {**fresh, "cached": False}
 
 

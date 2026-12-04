@@ -26,6 +26,11 @@ interface ConnectionRow {
   direction?: "in" | "out";
   matched_rules?: MatchedRule[];
   match_status?: "allow" | "deny" | "none";
+  bytes_in?: number | null;
+  bytes_out?: number | null;
+  packets_in?: number | null;
+  packets_out?: number | null;
+  counter_source?: string | null;
 }
 
 interface DockerConnectionRow {
@@ -38,12 +43,18 @@ interface DockerConnectionRow {
   container_address: string;
   container_port: number | null;
   container: string;
+  bytes_in?: number | null;
+  bytes_out?: number | null;
+  packets_in?: number | null;
+  packets_out?: number | null;
+  counter_source?: string | null;
 }
 
 interface ConnectionsPanelProps {
   connectionsData: {
     scanned_at?: string;
     cached?: boolean;
+    conntrack_acct_enabled?: boolean;
     warnings?: string[];
     rows?: ConnectionRow[];
     docker_rows?: DockerConnectionRow[];
@@ -53,6 +64,8 @@ interface ConnectionsPanelProps {
     outgoing?: string;
     routed?: string;
   };
+  showCounters?: boolean;
+  onToggleCounters?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -64,13 +77,67 @@ type SortKey =
   | "peer"
   | "process"
   | "container"
+  | "traffic"
   | "matched";
 
-type DockerSortKey = "proto" | "direction" | "state" | "client" | "host" | "target" | "container";
+type DockerSortKey =
+  | "proto"
+  | "direction"
+  | "state"
+  | "client"
+  | "host"
+  | "target"
+  | "container"
+  | "traffic";
+
+function formatTrafficBytes(bytes?: number | null): string {
+  if (bytes === null || bytes === undefined) return "-";
+  if (bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let val = bytes;
+  let idx = 0;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx += 1;
+  }
+  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
+function renderTrafficCell(row: {
+  bytes_in?: number | null;
+  bytes_out?: number | null;
+  packets_in?: number | null;
+  packets_out?: number | null;
+  counter_source?: string | null;
+}) {
+  const hasIn = row.bytes_in !== null && row.bytes_in !== undefined;
+  const hasOut = row.bytes_out !== null && row.bytes_out !== undefined;
+  if (!hasIn && !hasOut) {
+    return (
+      <span
+        style={{ color: "var(--text-muted)" }}
+        title="Traffic counters unavailable for this socket/protocol"
+      >
+        N/A
+      </span>
+    );
+  }
+  const pktIn = row.packets_in ?? 0;
+  const pktOut = row.packets_out ?? 0;
+  const srcLabel = row.counter_source ? ` (${row.counter_source})` : "";
+  const tooltip = `In: ${pktIn} pkts (${row.bytes_in ?? 0} B) | Out: ${pktOut} pkts (${row.bytes_out ?? 0} B)${srcLabel}`;
+  return (
+    <span title={tooltip} style={{ whiteSpace: "nowrap", fontSize: "0.88em" }}>
+      ↓ {formatTrafficBytes(row.bytes_in)} / ↑ {formatTrafficBytes(row.bytes_out)}
+    </span>
+  );
+}
 
 function ConnectionsPanel({
   connectionsData,
   defaults,
+  showCounters = false,
+  onToggleCounters,
   onRefresh,
 }: ConnectionsPanelProps) {
   const [connTab, setConnTab] = useState<"host" | "docker">("host");
@@ -135,6 +202,11 @@ function ConnectionsPanel({
         const pb = b.peer_port ?? -1;
         if (pa !== pb) return (pa - pb) * dir;
         return a.peer_address.localeCompare(b.peer_address) * dir;
+      }
+      if (sortBy === "traffic") {
+        const ta = (a.bytes_in ?? -1) + (a.bytes_out ?? -1);
+        const tb = (b.bytes_in ?? -1) + (b.bytes_out ?? -1);
+        return (ta - tb) * dir;
       }
       if (sortBy === "matched") {
         const minId = (row: ConnectionRow) => {
@@ -208,6 +280,11 @@ function ConnectionsPanel({
         if (pa !== pb) return (pa - pb) * dir;
         return a.container_address.localeCompare(b.container_address) * dir;
       }
+      if (dockerSortBy === "traffic") {
+        const ta = (a.bytes_in ?? -1) + (a.bytes_out ?? -1);
+        const tb = (b.bytes_in ?? -1) + (b.bytes_out ?? -1);
+        return (ta - tb) * dir;
+      }
       if (dockerSortBy === "client") {
         return a.client_address.localeCompare(b.client_address) * dir;
       }
@@ -246,11 +323,21 @@ function ConnectionsPanel({
             </h2>
             <span style={{ fontSize: "0.85em", color: "var(--text-muted)" }}>
               Last scan: {scannedLabel}
-              {connectionsData?.cached ? " (cached 10s)" : ""}
+              {connectionsData?.cached ? ` (cached ${showCounters ? "5s" : "10s"})` : ""}
             </span>
           </div>
 
         <div className="ufw-status-actions" style={{ flexWrap: "wrap" }}>
+          {onToggleCounters && (
+            <button
+              type="button"
+              className={showCounters ? "btn-primary" : "btn-slate"}
+              onClick={onToggleCounters}
+              title="Toggle per-connection byte & packet counters (5s cache when On)"
+            >
+              {showCounters ? "Counters: On" : "Counters: Off"}
+            </button>
+          )}
           <input
             className="toolbar-control"
             value={filter}
@@ -326,6 +413,11 @@ function ConnectionsPanel({
               <th onClick={() => handleSort("container")} style={{ cursor: "pointer" }}>
                 Container / Host{sortIndicator("container")}
               </th>
+              {showCounters && (
+                <th onClick={() => handleSort("traffic")} style={{ cursor: "pointer" }}>
+                  Traffic{sortIndicator("traffic")}
+                </th>
+              )}
               <th onClick={() => handleSort("matched")} style={{ cursor: "pointer" }}>
                 UFW Rule{sortIndicator("matched")}
               </th>
@@ -364,6 +456,7 @@ function ConnectionsPanel({
                   <td className="rule-target">{r.peer_address}</td>
                   <td>{r.process}</td>
                   <td>{r.container}</td>
+                  {showCounters && <td>{renderTrafficCell(r)}</td>}
                   <td>
                     {matched.length > 0 ? (
                       <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
@@ -410,7 +503,7 @@ function ConnectionsPanel({
             })}
             {filteredRows.length === 0 && (
               <tr>
-                <td colSpan={8} className="empty">
+                <td colSpan={showCounters ? 9 : 8} className="empty">
                   {connectionsData ? "No active connections found." : "Loading active connections..."}
                 </td>
               </tr>
@@ -419,6 +512,14 @@ function ConnectionsPanel({
         </table>
       </div>
       ) : (
+      <div>
+        {showCounters && connectionsData && connectionsData.conntrack_acct_enabled === false && (
+          <p className="recovery-alert" role="note" style={{ marginBottom: "12px" }}>
+            Host kernel accounting is disabled (<code>net.netfilter.nf_conntrack_acct=0</code>).
+            Run <code>sudo sysctl -w net.netfilter.nf_conntrack_acct=1</code> on the host to enable
+            Docker-Proxy packet &amp; byte counters.
+          </p>
+        )}
       <div className="table-container">
         <table className="log-table">
           <thead>
@@ -444,6 +545,11 @@ function ConnectionsPanel({
               <th onClick={() => handleDockerSort("container")} style={{ cursor: "pointer" }}>
                 Container{dockerSortIndicator("container")}
               </th>
+              {showCounters && (
+                <th onClick={() => handleDockerSort("traffic")} style={{ cursor: "pointer" }}>
+                  Traffic{dockerSortIndicator("traffic")}
+                </th>
+              )}
               <th>Firewall Path</th>
             </tr>
           </thead>
@@ -468,6 +574,7 @@ function ConnectionsPanel({
                 <td className="rule-target">{r.host_address}</td>
                 <td className="rule-target">{r.container_address}</td>
                 <td>{r.container}</td>
+                {showCounters && <td>{renderTrafficCell(r)}</td>}
                 <td>
                   <span className="badge">Bypasses UFW (Docker NAT)</span>
                 </td>
@@ -475,7 +582,7 @@ function ConnectionsPanel({
             ))}
             {filteredDockerRows.length === 0 && (
               <tr>
-                <td colSpan={8} className="empty">
+                <td colSpan={showCounters ? 9 : 8} className="empty">
                   {connectionsData
                     ? "No active Docker-Proxy / NAT connections found."
                     : "Loading Docker-Proxy / NAT connections..."}
@@ -484,6 +591,7 @@ function ConnectionsPanel({
             )}
           </tbody>
         </table>
+      </div>
       </div>
       )}
 
