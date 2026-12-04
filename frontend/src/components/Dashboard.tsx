@@ -7,6 +7,7 @@ interface DashboardProps {
   status: any;
   diagnostics: any;
   rules: any[];
+  disabledRules?: any[];
   rulesHash?: string;
   authHeaders?: Record<string, string>;
   defaults?: any;
@@ -15,6 +16,7 @@ interface DashboardProps {
   aliases?: AliasItem[];
   isSuperadmin?: boolean;
   apiAction: (url: string, method: string, body?: any, extraHeaders?: Record<string, string>) => void;
+  onRefresh?: () => void;
 }
 
 function looksLikeIpOrCidr(token: string): boolean {
@@ -119,6 +121,7 @@ function Dashboard({
   status,
   diagnostics,
   rules,
+  disabledRules = [],
   rulesHash = "",
   authHeaders,
   defaults,
@@ -127,6 +130,7 @@ function Dashboard({
   aliases = [],
   isSuperadmin = false,
   apiAction,
+  onRefresh,
 }: DashboardProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit">("add");
@@ -164,15 +168,19 @@ function Dashboard({
     setModalOpen(false);
   };
 
-  const handleDownloadRules = () => {
-    const exported = rules.map((r: any) => parseRuleToForm(r));
-    const blob = new Blob([JSON.stringify({ rules: exported }, null, 2)], {
+  const handleDownloadRules = (selectedOnlyRules?: any[]) => {
+    const source = Array.isArray(selectedOnlyRules) ? selectedOnlyRules : rules;
+    const exported = source.map((r: any) => parseRuleToForm(r));
+    const payload = Array.isArray(selectedOnlyRules)
+      ? { rules: exported }
+      : { rules: exported, disabled_rules: disabledRules };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "ufw-rules.json";
+    a.download = Array.isArray(selectedOnlyRules) ? "ufw-rules-selected.json" : "ufw-rules.json";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -181,6 +189,7 @@ function Dashboard({
     <div className="main-pane main-pane-full">
       <RulesTable
         rules={rules}
+        disabledRules={disabledRules}
         rulesHash={rulesHash}
         authHeaders={authHeaders}
         status={status}
@@ -188,6 +197,7 @@ function Dashboard({
         diagnostics={diagnostics}
         isSuperadmin={isSuperadmin}
         apiAction={apiAction}
+        onRefresh={onRefresh}
         onEdit={openEditModal}
         onAddRule={openAddModal}
         onDownloadRules={handleDownloadRules}

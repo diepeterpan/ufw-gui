@@ -575,6 +575,23 @@ body {
   color: #ffffff;
 }
 
+.btn-mini-slate {
+  background: var(--bg-panel, rgba(148, 163, 184, 0.14));
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.35));
+  color: var(--text-main);
+  padding: 5px 12px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 0.8em;
+  font-weight: 600;
+  transition: 0.15s;
+  white-space: nowrap;
+}
+
+.btn-mini-slate:hover {
+  background: rgba(148, 163, 184, 0.28);
+}
+
 .btn-mini-ban {
   background: var(--accent-mustard-bg);
   border: 1px solid var(--accent-mustard-border);

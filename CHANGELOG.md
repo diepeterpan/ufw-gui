@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.6.1
+
+### Changed
+- **Rules Grid & Bulk Selection Polish (`RulesTable.tsx`, `App.css`):**
+  - Moved the per-row **Disable** button before **Edit** and added `.btn-mini-slate` so its height, padding, and typography match **Edit** and **Delete**.
+  - Shortened bulk action bar and confirmation modal labels from **Export Selected / Disable Selected / Delete Selected** to **Export / Disable / Delete**.
+  - Disabled **Import**, **Export**, **Hits** (also automatically turning **Hits: Off**), **Quick Ban IP / Deny**, **Add**, **Filter rules...**, **Reset**, drag-and-drop reordering, and per-row **Disable / Edit / Delete** actions whenever rows are selected.
+  - Hid the selection checkbox column whenever a filter is active.
+
+## 2.6.0
+
+### Added
+- **Enable/Disable Rule Toggle & Disabled Rules:**
+  - Added `/app/data/disabled_rules.json` atomic persistence (`backend/services/disabled_rules_service.py`) and `GET /api/rules/disabled`, `POST /api/rule/{rule_id}/disable`, `POST /api/rules/disabled/{disabled_id}/enable`, and `DELETE /api/rules/disabled/{disabled_id}` endpoints.
+  - Added per-row **Disable** action (with SSH/Web UI lockout guardrail checks and `If-Match` concurrency protection) and a separate **Disabled Rules** table below the active **Rules** table.
+  - Added **Hash-aware Re-enable**: re-enabling inserts the rule back at its `original_position` when `rules_hash` matches, or returns `409 Conflict` (`position_changed`) and prompts the user to confirm appending to the bottom when active rules changed.
+- **Multi-Select Bulk Actions:**
+  - Added row selection checkboxes and a **Select All** header checkbox on **Rules** with a bulk action bar for **Export Selected**, **Disable Selected**, and **Delete Selected** (`POST /api/rules/bulk-disable`, `POST /api/rules/bulk-delete` with `If-Match` and `getBulkRemoveLockoutWarnings` lockout guardrails).
+- **Export / Import Disabled Rules:**
+  - `GET /api/rules/export` and UI **Export** now include `disabled_rules` alongside active `rules`; `POST /api/rules/import` (`If-Match` protected) replaces both active UFW rules and `disabled_rules.json`.
+
 ## 2.5.1
 
 ### Added

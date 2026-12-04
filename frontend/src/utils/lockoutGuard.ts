@@ -151,3 +151,39 @@ export function getDeleteRuleLockoutWarnings(
   }
   return warnings;
 }
+
+export function getBulkRemoveLockoutWarnings(
+  targetIds: Set<string>,
+  allRules: LockoutRuleLike[],
+  isRunning: boolean,
+  defaults?: LockoutDefaultsLike,
+  uiPort: number | null = getCurrentUiPort()
+): string[] {
+  if (!isRunning || !isRestrictiveIncomingDefault(defaults) || targetIds.size === 0) return [];
+
+  const removedIncomingAllows = allRules.filter(
+    (r) => targetIds.has(String(r.id)) && isIncomingAllowRule(r)
+  );
+  if (removedIncomingAllows.length === 0) return [];
+
+  const remaining = allRules.filter((r) => !targetIds.has(String(r.id)));
+  const warnings: string[] = [];
+
+  if (
+    removedIncomingAllows.some((r) => toTargetCoversPort(r.to || "", 22, ["OpenSSH", "SSH"])) &&
+    !hasAllowRuleForPort(remaining, 22, ["OpenSSH", "SSH"])
+  ) {
+    warnings.push("This action removes the last incoming ALLOW rule for SSH (port 22).");
+  }
+  if (
+    uiPort &&
+    uiPort !== 22 &&
+    removedIncomingAllows.some((r) => toTargetCoversPort(r.to || "", uiPort)) &&
+    !hasAllowRuleForPort(remaining, uiPort)
+  ) {
+    warnings.push(
+      `This action removes the last incoming ALLOW rule for the current Web UI port (${uiPort}).`
+    );
+  }
+  return warnings;
+}

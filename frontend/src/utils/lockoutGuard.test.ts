@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  getBulkRemoveLockoutWarnings,
   getDefaultPolicyLockoutWarnings,
   getDeleteRuleLockoutWarnings,
   getEnableLockoutWarnings,
@@ -59,5 +60,27 @@ describe("lockoutGuard", () => {
       443
     );
     expect(noWarnWhenInactive).toEqual([]);
+  });
+
+  it("warns when bulk removing the last ALLOW rules for SSH or UI port while running", () => {
+    const rules = [
+      { id: "1", action: "ALLOW IN", to: "22/tcp" },
+      { id: "2", action: "ALLOW IN", to: "443/tcp" },
+      { id: "3", action: "ALLOW IN", to: "80/tcp" },
+    ];
+    const warnings = getBulkRemoveLockoutWarnings(
+      new Set(["1", "2"]),
+      rules,
+      true,
+      { incoming: "deny" },
+      443
+    );
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain("SSH");
+    expect(warnings[1]).toContain("443");
+
+    expect(
+      getBulkRemoveLockoutWarnings(new Set(["3"]), rules, true, { incoming: "deny" }, 443)
+    ).toEqual([]);
   });
 });

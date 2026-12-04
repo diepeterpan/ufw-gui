@@ -166,7 +166,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="UFW-WEB API",
     description="Modern firewall management for Linux via Docker",
-    version="2.5.1",
+    version="2.6.1",
     lifespan=lifespan,
 )
 app.state.storage_validation_lock = asyncio.Lock()

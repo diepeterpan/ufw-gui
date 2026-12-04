@@ -57,6 +57,7 @@ function App() {
   const [status, setStatus] = useState<any>(null)
   const [diagnostics, setDiagnostics] = useState<any>(null)
   const [rules, setRules] = useState<any[]>([])
+  const [disabledRules, setDisabledRules] = useState<any[]>([])
   const [rulesHash, setRulesHash] = useState<string>("")
   const [apps, setApps] = useState<string[]>([])
   const [interfaces, setInterfaces] = useState<string[]>([])
@@ -247,6 +248,10 @@ function App() {
           setRules(rulesRes.rules || [])
           setRulesHash(rulesRes.rules_hash || "")
         }
+        const disabledRes = await f("/api/rules/disabled")
+        if (!disabledRes.__error && Array.isArray(disabledRes.disabled_rules)) {
+          setDisabledRules(disabledRes.disabled_rules)
+        }
         const logsRes = await f("/api/logs")
         if (!logsRes.__error) setLogSource(logsRes.source || "none")
         const statsRes = await f("/api/stats")
@@ -258,6 +263,10 @@ function App() {
         if (!rulesRes.__error && !rulesRes.error) {
           setRules(rulesRes.rules || [])
           setRulesHash(rulesRes.rules_hash || "")
+        }
+        const disabledRes = await f("/api/rules/disabled")
+        if (!disabledRes.__error && Array.isArray(disabledRes.disabled_rules)) {
+          setDisabledRules(disabledRes.disabled_rules)
         }
         const appsRes = await f("/api/apps")
         if (!appsRes.__error) setApps(appsRes.apps || [])
@@ -274,6 +283,10 @@ function App() {
         if (!rulesRes.__error && !rulesRes.error) {
           setRules(rulesRes.rules || [])
           setRulesHash(rulesRes.rules_hash || "")
+        }
+        const disabledRes = await f("/api/rules/disabled")
+        if (!disabledRes.__error && Array.isArray(disabledRes.disabled_rules)) {
+          setDisabledRules(disabledRes.disabled_rules)
         }
         const aliasesRes = await f("/api/aliases")
         if (!aliasesRes.__error && Array.isArray(aliasesRes.aliases)) {
@@ -316,6 +329,10 @@ function App() {
         if (!rulesRes.__error && !rulesRes.error) {
           setRules(rulesRes.rules || [])
           setRulesHash(rulesRes.rules_hash || "")
+        }
+        const disabledRes = await f("/api/rules/disabled")
+        if (!disabledRes.__error && Array.isArray(disabledRes.disabled_rules)) {
+          setDisabledRules(disabledRes.disabled_rules)
         }
         const logStatus = await f("/api/logging")
         if (!logStatus.__error) setLoggingLevel(logStatus.level || "off")
@@ -524,6 +541,7 @@ function App() {
             status={status}
             diagnostics={diagnostics}
             rules={rules}
+            disabledRules={disabledRules}
             rulesHash={rulesHash}
             authHeaders={authHeaders}
             defaults={systemInfo?.ufw?.defaults}
@@ -532,6 +550,7 @@ function App() {
             aliases={aliases}
             isSuperadmin={user?.role === "superadmin"}
             apiAction={apiAction}
+            onRefresh={fetchData}
           />
         )}
 

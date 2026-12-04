@@ -14,6 +14,13 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from backend.services.aliases_service import attach_alias_tags, get_alias
 from backend.services.auth_service import get_current_user
 from backend.services.database_service import log_action
+from backend.services.disabled_rules_service import (
+    add_disabled_rule,
+    get_disabled_rule,
+    load_disabled_rules,
+    remove_disabled_rule,
+    save_disabled_rules,
+)
 from backend.services.recovery_guard import protect_firewall_mutation
 from backend.services.rule_hits_service import get_rule_hit_counters
 from backend.services.subprocess_service import run_ufw
@@ -960,11 +967,177 @@ def _rule_to_export_dict(rule: dict) -> dict:
     }
 
 
+def _rule_dict_to_args(r: dict) -> list[str]:
+    return _build_ufw_rule_args(
+        str(r.get("action", "allow")),
+        str(r.get("port", "")),
+        str(r.get("proto", "")),
+        str(r.get("ip", "")),
+        str(r.get("comment", "")),
+        str(r.get("app", "")),
+        str(r.get("direction", "in")),
+        str(r.get("log_mode", "")),
+        str(r.get("src_ip", "")),
+        str(r.get("src_port", "")),
+        str(r.get("dst_ip", "")),
+        str(r.get("interface", "")),
+        str(r.get("in_interface", "")),
+        str(r.get("out_interface", "")),
+    )
+
+
+@router.get("/rules/disabled")
+async def list_disabled_rules(user=current_user_dependency):
+    return {"disabled_rules": load_disabled_rules()}
+
+
+@router.post("/rule/{rule_id}/disable")
+@protect_firewall_mutation
+async def disable_rule(
+    rule_id: str,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    user=current_user_dependency,
+):
+    if not rule_id.isdigit() or int(rule_id) < 1:
+        raise HTTPException(status_code=400, detail="Invalid ID")
+    await _verify_expected_rules_hash(if_match, user)
+
+    rules_data = await get_rules(user=user)
+    rules = rules_data.get("rules", []) if isinstance(rules_data, dict) else []
+    target = next((r for r in rules if str(r.get("id")) == rule_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Rule not found")
+
+    rule_export = _rule_to_export_dict(target)
+    await run_ufw("--force", "delete", rule_id)
+    after_data = await get_rules(user=user)
+    after_hash = after_data.get("rules_hash", "") if isinstance(after_data, dict) else ""
+
+    record = add_disabled_rule(
+        rule_export=rule_export,
+        summary=target,
+        original_position=int(rule_id),
+        disabled_rules_hash=after_hash,
+        username=user["username"],
+    )
+    log_action(user["username"], "DISABLE_RULE", f"ID: {rule_id}, DisabledID: {record['id']}")
+    return {"disabled_rule": record}
+
+
+@router.post("/rules/disabled/{disabled_id}/enable")
+@protect_firewall_mutation
+async def enable_disabled_rule(
+    disabled_id: str,
+    confirm_append: bool = Body(False, embed=True),
+    user=current_user_dependency,
+):
+    item = get_disabled_rule(disabled_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Disabled rule not found")
+
+    args = _rule_dict_to_args(item["rule"])
+    rules_data = await get_rules(user=user)
+    current_hash = rules_data.get("rules_hash", "") if isinstance(rules_data, dict) else ""
+    saved_hash = str(item.get("disabled_rules_hash") or "")
+    orig_pos = int(item.get("original_position") or 1)
+
+    if current_hash == saved_hash and orig_pos >= 1:
+        try:
+            res = await run_ufw("insert", str(orig_pos), *args)
+        except HTTPException:
+            res = await run_ufw(*args)
+        mode = "inserted"
+    elif confirm_append:
+        res = await run_ufw(*args)
+        mode = "appended"
+    else:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "position_changed: Firewall rules changed since this rule was disabled; "
+                "re-enabling will append it to the bottom."
+            ),
+        )
+
+    remove_disabled_rule(disabled_id)
+    log_action(user["username"], "ENABLE_RULE", f"DisabledID: {disabled_id}, Mode: {mode}")
+    return {"result": res, "mode": mode}
+
+
+@router.delete("/rules/disabled/{disabled_id}")
+async def delete_disabled_rule_entry(disabled_id: str, user=current_user_dependency):
+    if not remove_disabled_rule(disabled_id):
+        raise HTTPException(status_code=404, detail="Disabled rule not found")
+    log_action(user["username"], "DELETE_DISABLED_RULE", f"DisabledID: {disabled_id}")
+    return {"deleted": True, "id": disabled_id}
+
+
+@router.post("/rules/bulk-delete")
+@protect_firewall_mutation
+async def bulk_delete_rules(
+    rule_ids: list[int] = Body(..., embed=True),
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    user=current_user_dependency,
+):
+    clean_ids = sorted({int(rid) for rid in rule_ids if isinstance(rid, int) and not isinstance(rid, bool) and rid >= 1}, reverse=True)
+    if not clean_ids:
+        raise HTTPException(status_code=400, detail="Select at least one valid rule ID.")
+    await _verify_expected_rules_hash(if_match, user)
+    for rid in clean_ids:
+        await run_ufw("--force", "delete", str(rid))
+    log_action(user["username"], "BULK_DELETE_RULES", f"IDs: {clean_ids}")
+    return {"deleted": len(clean_ids)}
+
+
+@router.post("/rules/bulk-disable")
+@protect_firewall_mutation
+async def bulk_disable_rules(
+    rule_ids: list[int] = Body(..., embed=True),
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    user=current_user_dependency,
+):
+    clean_ids = sorted({int(rid) for rid in rule_ids if isinstance(rid, int) and not isinstance(rid, bool) and rid >= 1}, reverse=True)
+    if not clean_ids:
+        raise HTTPException(status_code=400, detail="Select at least one valid rule ID.")
+    await _verify_expected_rules_hash(if_match, user)
+
+    rules_data = await get_rules(user=user)
+    rules = rules_data.get("rules", []) if isinstance(rules_data, dict) else []
+    by_id = {str(r.get("id")): r for r in rules}
+    missing = [rid for rid in clean_ids if str(rid) not in by_id]
+    if missing:
+        raise HTTPException(status_code=404, detail=f"Rule(s) not found: {missing}")
+
+    staged: list[tuple[int, dict, dict]] = []
+    for rid in clean_ids:
+        target = by_id[str(rid)]
+        staged.append((rid, target, _rule_to_export_dict(target)))
+
+    for rid, _target, _exp in staged:
+        await run_ufw("--force", "delete", str(rid))
+
+    after_data = await get_rules(user=user)
+    after_hash = after_data.get("rules_hash", "") if isinstance(after_data, dict) else ""
+    created = []
+    for rid, target, exp in staged:
+        created.append(
+            add_disabled_rule(
+                rule_export=exp,
+                summary=target,
+                original_position=rid,
+                disabled_rules_hash=after_hash,
+                username=user["username"],
+            )
+        )
+    log_action(user["username"], "BULK_DISABLE_RULES", f"IDs: {clean_ids}")
+    return {"disabled": len(created), "disabled_rules": created}
+
+
 @router.get("/rules/export")
 async def export_rules(user=current_user_dependency):
     data = await get_rules(user=user)
     exported = [_rule_to_export_dict(r) for r in data.get("rules", [])]
-    return {"rules": exported}
+    return {"rules": exported, "disabled_rules": load_disabled_rules()}
 
 
 @router.post("/rules/import")
@@ -972,40 +1145,59 @@ async def export_rules(user=current_user_dependency):
 async def import_rules(
     rules: list[dict] = Body(...),
     enable_after: bool = Body(False),
+    disabled_rules: list[dict] | None = Body(None),
     if_match: str | None = Header(default=None, alias="If-Match"),
     user=current_user_dependency,
 ):
     if user.get("role") != "superadmin":
         raise HTTPException(status_code=403, detail="Superadmin access required")
     await _verify_expected_rules_hash(if_match, user)
-    validated_args = [
-        _build_ufw_rule_args(
-            str(r.get("action", "allow")),
-            str(r.get("port", "")),
-            str(r.get("proto", "")),
-            str(r.get("ip", "")),
-            str(r.get("comment", "")),
-            str(r.get("app", "")),
-            str(r.get("direction", "in")),
-            str(r.get("log_mode", "")),
-            str(r.get("src_ip", "")),
-            str(r.get("src_port", "")),
-            str(r.get("dst_ip", "")),
-            str(r.get("interface", "")),
-            str(r.get("in_interface", "")),
-            str(r.get("out_interface", "")),
-        )
-        for r in rules
-    ]
+    validated_args = [_rule_dict_to_args(r) for r in rules]
+
+    validated_disabled: list[dict] = []
+    if isinstance(disabled_rules, list):
+        for idx, item in enumerate(disabled_rules):
+            if not isinstance(item, dict) or not isinstance(item.get("rule"), dict):
+                raise HTTPException(status_code=400, detail=f"Invalid disabled_rules entry at index {idx}.")
+            _rule_dict_to_args(item["rule"])
+            validated_disabled.append(
+                {
+                    "id": str(item.get("id") or f"imp_{idx}"),
+                    "rule": item["rule"],
+                    "original_position": int(item.get("original_position") or 1),
+                    "disabled_rules_hash": str(item.get("disabled_rules_hash") or ""),
+                    "disabled_at": str(item.get("disabled_at") or ""),
+                    "disabled_by": str(item.get("disabled_by") or user["username"]),
+                    "to": str(item.get("to") or ""),
+                    "action": str(item.get("action") or ""),
+                    "from": str(item.get("from") or ""),
+                    "interface": str(item.get("interface") or ""),
+                    "in_interface": str(item.get("in_interface") or ""),
+                    "out_interface": str(item.get("out_interface") or ""),
+                    "log_mode": str(item.get("log_mode") or ""),
+                    "comment": str(item.get("comment") or ""),
+                }
+            )
 
     await run_ufw("--force", "reset")
     for args in validated_args:
         await run_ufw(*args)
     if enable_after:
         await run_ufw("--force", "enable")
+    save_disabled_rules(validated_disabled)
 
-    log_action(user["username"], "IMPORT_RULES", f"Count: {len(validated_args)}, Enable: {enable_after}")
-    return {"imported": len(validated_args), "enabled": enable_after}
+    log_action(
+        user["username"],
+        "IMPORT_RULES",
+        f"Count: {len(validated_args)}, Disabled: {len(validated_disabled)}, Enable: {enable_after}",
+    )
+    result = {
+        "imported": len(validated_args),
+        "enabled": enable_after,
+    }
+    if isinstance(disabled_rules, list):
+        result["disabled_imported"] = len(validated_disabled)
+    return result
 
 
 @router.get("/logging")
