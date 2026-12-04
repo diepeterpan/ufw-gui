@@ -515,9 +515,12 @@ function ConnectionsPanel({
       <div>
         {showCounters && connectionsData && connectionsData.conntrack_acct_enabled === false && (
           <p className="recovery-alert" role="note" style={{ marginBottom: "12px" }}>
-            Host kernel accounting is disabled (<code>net.netfilter.nf_conntrack_acct=0</code>).
-            Run <code>sudo sysctl -w net.netfilter.nf_conntrack_acct=1</code> on the host to enable
-            Docker-Proxy packet &amp; byte counters.
+            Host kernel accounting is disabled (<code>net.netfilter.nf_conntrack_acct=0</code>), so
+            Docker-Proxy counters show <code>N/A</code>. To enable for new connections, run{" "}
+            <code>sudo sysctl -w net.netfilter.nf_conntrack_acct=1</code> on the host (cannot be set
+            via Docker Compose with <code>network_mode: host</code>).{" "}
+            <strong>Note:</strong> adds 32 B/flow RAM and minor per-packet CPU overhead (only
+            significant on high-PPS multi-10Gb/s routers; revert anytime with <code>=0</code>).
           </p>
         )}
       <div className="table-container">
