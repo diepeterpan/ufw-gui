@@ -451,7 +451,12 @@ function App() {
                 : undefined
             }
           />
-          <h1>UFW Management</h1>
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <h1>UFW Management</h1>
+            <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", lineHeight: 1.15 }}>
+              (Uncomplicated Firewall)
+            </span>
+          </div>
           <span className="badge">v{__APP_VERSION__}</span>
           <span className="current-view-pill">{currentViewLabel}</span>
         </div>

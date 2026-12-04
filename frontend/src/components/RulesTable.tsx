@@ -638,19 +638,32 @@ function RulesTable({
               {disabledRules.map((dr: any) => (
                 <tr key={dr.id}>
                   <td>{dr.original_position || "-"}</td>
-                  <td>{dr.rule?.to || "-"}</td>
-                  <td>{dr.rule?.action || "-"}</td>
-                  <td>{dr.rule?.from || "Anywhere"}</td>
-                  <td>{dr.rule?.interface || dr.rule?.in_interface || dr.rule?.out_interface || "-"}</td>
-                  <td>{dr.rule?.comment || "-"}</td>
+                  <td>
+                    {dr.to ||
+                      dr.rule?.app ||
+                      (dr.rule?.port
+                        ? `${dr.rule.port}${dr.rule.proto ? `/${dr.rule.proto}` : ""}`
+                        : "-")}
+                  </td>
+                  <td>{dr.action || dr.rule?.action || "-"}</td>
+                  <td>{dr.from || dr.rule?.src_ip || dr.rule?.ip || "Anywhere"}</td>
+                  <td>
+                    {dr.interface ||
+                      dr.in_interface ||
+                      dr.out_interface ||
+                      dr.rule?.interface ||
+                      dr.rule?.in_interface ||
+                      dr.rule?.out_interface ||
+                      "-"}
+                  </td>
+                  <td>{dr.comment || dr.rule?.comment || "-"}</td>
                   <td style={{ fontSize: "0.85em", opacity: 0.85 }}>
                     {dr.disabled_at ? new Date(dr.disabled_at).toLocaleString() : "-"}
                   </td>
                   <td className="rule-actions">
                     <button
                       type="button"
-                      className="btn-primary"
-                      style={{ padding: "3px 8px", fontSize: "0.78rem" }}
+                      className="btn-mini-edit"
                       onClick={async () => {
                         try {
                           const res = await fetch(`/api/rules/disabled/${dr.id}/enable`, {

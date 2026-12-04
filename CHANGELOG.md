@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6.2
+
+### Changed
+- **Branding & Disabled Rules UI (`LoginForm.tsx`, `App.tsx`, `RulesTable.tsx`):**
+  - Added `(Uncomplicated Firewall)` in small muted print below **UFW Management** on both the Login screen and the top banner.
+  - Matched the **Enable** button height and styling in the **Disabled Rules** grid (`btn-mini-edit`) to the **Delete** button (`btn-mini-ban`).
+
+### Fixed
+- **Disabled Rules Display (`RulesTable.tsx`):** Fixed the **Disabled Rules** table to read top-level summary fields (`to`, `action`, `from`, `interface`, `comment`) with `dr.rule` fallbacks so disabled rule ports, actions, sources, interfaces, and comments appear properly.
+
 ## 2.6.1
 
 ### Changed

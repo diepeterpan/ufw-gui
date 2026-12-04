@@ -52,7 +52,12 @@ function LoginForm({ onLogin }: LoginProps) {
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
             <img src="/favicon.svg" alt="" width={56} height={56} className="brand-logo" />
-            <h2 style={{ margin: 0 }}>UFW Management</h2>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
+              <h2 style={{ margin: 0 }}>UFW Management</h2>
+              <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", lineHeight: 1.15 }}>
+                (Uncomplicated Firewall)
+              </span>
+            </div>
             <span className="badge">v{__APP_VERSION__}</span>
           </div>
         </div>
