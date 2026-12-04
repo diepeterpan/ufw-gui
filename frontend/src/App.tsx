@@ -554,6 +554,7 @@ function App() {
             interfaces={interfaces}
             aliases={aliases}
             isSuperadmin={user?.role === "superadmin"}
+            pollingPaused={pollingPaused}
             apiAction={apiAction}
             onRefresh={fetchData}
           />

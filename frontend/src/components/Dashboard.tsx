@@ -15,6 +15,7 @@ interface DashboardProps {
   interfaces?: string[];
   aliases?: AliasItem[];
   isSuperadmin?: boolean;
+  pollingPaused?: boolean;
   apiAction: (url: string, method: string, body?: any, extraHeaders?: Record<string, string>) => void;
   onRefresh?: () => void;
 }
@@ -129,6 +130,7 @@ function Dashboard({
   interfaces = [],
   aliases = [],
   isSuperadmin = false,
+  pollingPaused = false,
   apiAction,
   onRefresh,
 }: DashboardProps) {
@@ -196,6 +198,7 @@ function Dashboard({
         defaults={defaults}
         diagnostics={diagnostics}
         isSuperadmin={isSuperadmin}
+        pollingPaused={pollingPaused}
         apiAction={apiAction}
         onRefresh={onRefresh}
         onEdit={openEditModal}

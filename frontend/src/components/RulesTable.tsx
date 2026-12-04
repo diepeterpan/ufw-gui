@@ -12,6 +12,7 @@ interface RulesTableProps {
   defaults?: any;
   diagnostics?: any;
   isSuperadmin?: boolean;
+  pollingPaused?: boolean;
   apiAction: (url: string, method: string, body?: any, extraHeaders?: Record<string, string>) => void;
   onRefresh?: () => void;
   onEdit: (rule: any) => void;
@@ -40,6 +41,7 @@ function RulesTable({
   defaults,
   diagnostics,
   isSuperadmin = false,
+  pollingPaused = false,
   apiAction,
   onRefresh,
   onEdit,
@@ -116,6 +118,25 @@ function RulesTable({
       fetchHits();
     }
   }, [showHits, rulesHash, fetchHits]);
+
+  useEffect(() => {
+    if (!showHits || pollingPaused) return;
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        fetchHits();
+      }
+    }, 5000);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        fetchHits();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [showHits, pollingPaused, fetchHits]);
 
   const clearDragState = () => {
     setDraggedId(null);

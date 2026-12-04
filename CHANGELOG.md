@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.3
+
+### Fixed
+- **Rules Hit Counter Auto-Refresh (`RulesTable.tsx`, `Dashboard.tsx`, `App.tsx`):** Added a dedicated 5-second `setInterval` (and `visibilitychange` listener) inside `RulesTable` to refresh `/api/rules/hits` whenever `Hits: On` is active and global auto-refresh is not paused (`!pollingPaused`).
+
 ## 2.6.2
 
 ### Changed
