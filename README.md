@@ -1,6 +1,6 @@
 > **ℹ️ NOTE: Automated tests cover IPv4 and IPv6 rule parsing, validation, and diagnostics, and `scripts/test_ipv6_isolated.sh` verifies IPv6 UFW startup (`IPV6=yes`) in an isolated container; production dual-stack IPv6 traffic environments remain less tested than IPv4. Use at your own risk.**
 
-# 🛡️ UFW Management (Docker Edition)
+# <img src="frontend/public/favicon.svg" alt="UFW Management" width="32" height="32" align="absmiddle"> UFW Management (Docker Edition)
 *Modern, secure, and aesthetic network security management for Linux via Docker.*
 
 [![Latest Release](https://img.shields.io/github/v/release/diepeterpan/ufw-web)](https://github.com/diepeterpan/ufw-web/releases/latest)
@@ -31,7 +31,7 @@
 - **Firewall Logs:** Real-time monitoring of `[UFW BLOCK]`, `[UFW REJECT]`, `[UFW ALLOW]`, and `[UFW AUDIT]` entries with event filtering and one-click IP banning.
 - **Attack Stats:** Attack activity graphs for the last 24 hours (Recharts).
 
-### 🛡 Security & Reliability
+### <img src="frontend/public/favicon.svg" alt="" width="20" height="20" align="absmiddle"> Security & Reliability
 - **Role-Based Access:** `Admin` (rules & logs) and `SuperAdmin` (firewall control, defaults, logging level, import, users, and notifications), plus self-service password changes.
 - **Audit Logs:** Detailed user action logs.
 - **Multi-Channel Alerts (Apprise):** Instant notifications of rule changes, scheduled transitions, and intrusion spikes across **Telegram**, **ntfy**, **Slack**, **Discord**, **Email (SMTP)**, **Generic Webhooks**, or any **Custom Apprise URL**.
