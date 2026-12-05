@@ -1,12 +1,20 @@
 # Changelog
 
+## 2.9.0
+
+### Added
+- **Audit & Compliance Reporting (PDF, `SuperAdmin` only):**
+  - Added `fpdf2==2.8.2`, `backend/services/compliance_service.py`, `backend/routers/compliance_router.py` (`/api/compliance/report`, `/api/compliance/reports`, `/api/compliance/reports/generate`, `/download`, `DELETE`), and the `compliance_reports` SQLite table (`database_service.py`).
+  - Evaluates live security posture (`0–100` score + CIS/best-practice findings), **Host Uptime** (`/proc/uptime`, annotating counter resets on reload/reboot), active vs. `0`-hit rule usage, stale disabled rules (`7 / 30 / 90` days), Curated Blocklists health, listening port & Docker NAT exposure, and recent audit activity.
+  - Archives generated PDFs under `/app/data/reports/` with SHA-256 verification and flags any unexpectedly missing or modified historical reports in both the **Compliance** UI (`CompliancePanel.tsx`) and newly generated PDFs.
+
 ## 2.8.0
 
 ### Added
 - **Curated Blocklists (`ipset`-backed Threat Feeds & Rules):**
   - Added `ipset` to the runtime image (`Dockerfile`), `backend/services/blocklists_service.py` (`/app/data/blocklists.json`), `backend/routers/blocklists_router.py` (`/api/blocklists/*`), and a 15-minute `blocklist_sync` background task (`main.py`).
   - Built-in feed presets (**Spamhaus DROP**, **Spamhaus EDROP**, **FireHOL Level 1**, **Emerging Threats Compromised IPs**, **Tor Exit Nodes**, **IPdeny Country GeoIP**) plus **Custom URL** feeds with `Manual` / `6h` / `24h` refresh intervals, strict IP/CIDR validation, default RFC1918/LAN/loopback protection (`protect_lan`), atomic `ipset restore`/`swap`, and managed `ufw-gui-bl-in` / `ufw-gui-bl-out` / `ufw-gui-bl-fwd` chains.
-  - Added the **Blocklists** management view (`BlocklistsPanel.tsx`) and a **Blocklist Rules** section on **Rules** (`RulesTable.tsx`) with `[blocklist:<name>]` badges, hit counters, schedule clock integration, enable/disable toggles, and delete confirmations.
+  - Added the **Blocklists** management view (`BlocklistsPanel.tsx`) and reorganized the **Rules** screen (`RulesTable.tsx`) into 5 scrollable tabs (**Rules**, **Disabled**, **Inactive**, **Blocklist**, **Schedules**) with per-tab **Filter** / **Reset** toolbars, inline **Schedule Window** creation in **Add / Edit Blocklist Rule**, `[blocklist:<name>]` badges, hit counters, schedule clock integration, enable/disable toggles, and delete confirmations.
 
 ## 2.7.0
 

@@ -10,6 +10,7 @@ import PortsPanel from "./components/PortsPanel"
 import ConnectionsPanel from "./components/ConnectionsPanel"
 import AliasesPanel, { type AliasItem } from "./components/AliasesPanel"
 import BlocklistsPanel from "./components/BlocklistsPanel"
+import CompliancePanel from "./components/CompliancePanel"
 import SettingsPanel from "./components/SettingsPanel"
 import MetricsPanel from "./components/MetricsPanel"
 import ChangePasswordModal from "./components/ChangePasswordModal"
@@ -492,6 +493,7 @@ function App() {
     { id: "admin", label: "Logs", superadminOnly: false },
     { id: "ports", label: "Listening", superadminOnly: false },
     { id: "connections", label: "Connections", superadminOnly: false },
+    { id: "compliance", label: "Compliance", superadminOnly: true },
     { id: "settings", label: t("nav.settings"), superadminOnly: true },
   ].filter((item) => !item.superadminOnly || user?.role === "superadmin")
 
@@ -649,6 +651,13 @@ function App() {
             onRefresh={fetchData}
             onNotify={(msg, type = "success") => showToast(msg, type)}
             readOnly={user?.role !== "superadmin"}
+          />
+        )}
+
+        {view === "compliance" && user?.role === "superadmin" && (
+          <CompliancePanel
+            token={token}
+            onNotify={(msg, type = "success") => showToast(msg, type)}
           />
         )}
 

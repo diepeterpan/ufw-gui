@@ -338,3 +338,116 @@ def get_audit_logs(limit: int = 50) -> list:
     ).fetchall()
     conn.close()
     return [{"ts": r[0], "user": r[1], "action": r[2], "details": r[3]} for r in rows]
+
+
+_COMPLIANCE_REPORTS_DDL = """
+CREATE TABLE IF NOT EXISTS compliance_reports (
+    id TEXT PRIMARY KEY,
+    filename TEXT NOT NULL,
+    generated_at TEXT NOT NULL,
+    generated_by TEXT NOT NULL,
+    posture_score INTEGER NOT NULL,
+    stale_days INTEGER NOT NULL,
+    uptime_seconds REAL NOT NULL,
+    uptime_human TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL
+)
+"""
+
+
+def _ensure_compliance_reports_table(conn: sqlite3.Connection) -> None:
+    conn.execute(_COMPLIANCE_REPORTS_DDL)
+
+
+def insert_compliance_report(record: dict) -> None:
+    with closing(connect_existing_database(DB_FILE)) as conn, conn:
+        _ensure_compliance_reports_table(conn)
+        conn.execute(
+            """
+            INSERT INTO compliance_reports (
+                id, filename, generated_at, generated_by, posture_score,
+                stale_days, uptime_seconds, uptime_human, sha256, size_bytes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(record["id"]),
+                str(record["filename"]),
+                str(record["generated_at"]),
+                str(record["generated_by"]),
+                int(record["posture_score"]),
+                int(record["stale_days"]),
+                float(record["uptime_seconds"]),
+                str(record["uptime_human"]),
+                str(record["sha256"]),
+                int(record["size_bytes"]),
+            ),
+        )
+
+
+def list_compliance_reports(limit: int = 100) -> list[dict]:
+    with closing(connect_existing_database(DB_FILE)) as conn, conn:
+        _ensure_compliance_reports_table(conn)
+        rows = conn.execute(
+            """
+            SELECT id, filename, generated_at, generated_by, posture_score,
+                   stale_days, uptime_seconds, uptime_human, sha256, size_bytes
+            FROM compliance_reports
+            ORDER BY generated_at DESC
+            LIMIT ?
+            """,
+            (int(limit),),
+        ).fetchall()
+    return [
+        {
+            "id": r[0],
+            "filename": r[1],
+            "generated_at": r[2],
+            "generated_by": r[3],
+            "posture_score": r[4],
+            "stale_days": r[5],
+            "uptime_seconds": r[6],
+            "uptime_human": r[7],
+            "sha256": r[8],
+            "size_bytes": r[9],
+        }
+        for r in rows
+    ]
+
+
+def get_compliance_report(report_id: str) -> dict | None:
+    with closing(connect_existing_database(DB_FILE)) as conn, conn:
+        _ensure_compliance_reports_table(conn)
+        r = conn.execute(
+            """
+            SELECT id, filename, generated_at, generated_by, posture_score,
+                   stale_days, uptime_seconds, uptime_human, sha256, size_bytes
+            FROM compliance_reports
+            WHERE id = ?
+            """,
+            (str(report_id),),
+        ).fetchone()
+    if r is None:
+        return None
+    return {
+        "id": r[0],
+        "filename": r[1],
+        "generated_at": r[2],
+        "generated_by": r[3],
+        "posture_score": r[4],
+        "stale_days": r[5],
+        "uptime_seconds": r[6],
+        "uptime_human": r[7],
+        "sha256": r[8],
+        "size_bytes": r[9],
+    }
+
+
+def delete_compliance_report(report_id: str) -> bool:
+    with closing(connect_existing_database(DB_FILE)) as conn, conn:
+        _ensure_compliance_reports_table(conn)
+        cur = conn.execute(
+            "DELETE FROM compliance_reports WHERE id = ?",
+            (str(report_id),),
+        )
+        return cur.rowcount > 0

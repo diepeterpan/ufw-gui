@@ -315,6 +315,25 @@ def delete_channel(channel_id: str) -> bool:
     return True
 
 
+def _load_inline_logo_svg(size: int = 24) -> str:
+    """Return our favicon.svg sized for email HTML headers, or empty string if missing."""
+    base = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    for rel in ("static/favicon.svg", "frontend/public/favicon.svg", "frontend/dist/favicon.svg"):
+        candidate = os.path.join(base, rel)
+        if os.path.isfile(candidate):
+            try:
+                with open(candidate, "r", encoding="utf-8") as fh:
+                    svg = fh.read().strip()
+                return svg.replace(
+                    "<svg ",
+                    f"<svg width='{size}' height='{size}' style='vertical-align:middle;margin-right:8px;' ",
+                    1,
+                )
+            except OSError:
+                pass
+    return ""
+
+
 def _format_notification(
     title: str,
     body: str,
@@ -338,11 +357,13 @@ def _format_notification(
             for line in body.splitlines()
             if line.strip()
         )
+        logo_svg = _load_inline_logo_svg(size=24)
+        header_icon = logo_svg if logo_svg else icon
         html_body = (
             "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;"
             "max-width:560px;margin:0 auto;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;'>"
             "<div style='background:#0f172a;color:#f8fafc;padding:14px 18px;'>"
-            f"<div style='font-size:16px;font-weight:700;'>{icon} UFW Management "
+            f"<div style='font-size:16px;font-weight:700;'>{header_icon}UFW Management "
             "<span style='font-size:12px;font-weight:400;color:#94a3b8;'>(Uncomplicated Firewall)</span></div>"
             f"<div style='margin-top:6px;display:inline-block;background:{accent};color:#ffffff;"
             f"font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;'>{event_label}</div>"
