@@ -11,8 +11,10 @@ import ConnectionsPanel from "./components/ConnectionsPanel"
 import AliasesPanel, { type AliasItem } from "./components/AliasesPanel"
 import BlocklistsPanel from "./components/BlocklistsPanel"
 import CompliancePanel from "./components/CompliancePanel"
+import RawUfwPanel from "./components/RawUfwPanel"
 import SettingsPanel from "./components/SettingsPanel"
 import MetricsPanel from "./components/MetricsPanel"
+import NetworkPanel from "./components/NetworkPanel"
 import ChangePasswordModal from "./components/ChangePasswordModal"
 import { useToast } from "./components/Toast"
 import { useI18n } from "./i18n"
@@ -74,6 +76,7 @@ function App() {
   const [recoveryStatus, setRecoveryStatus] = useState<any>(null)
   const [portsData, setPortsData] = useState<any>(null)
   const [connectionsData, setConnectionsData] = useState<any>(null)
+  const [networkData, setNetworkData] = useState<any>(null)
   const [showConnectionCounters, setShowConnectionCounters] = useState(false)
 
   // Admin state
@@ -370,6 +373,11 @@ function App() {
         if (!connRes.__error) setConnectionsData(connRes)
       }
 
+      if (view === "network") {
+        const netRes = await f("/api/network")
+        if (!netRes.__error) setNetworkData(netRes)
+      }
+
       if (view === "admin") {
         const auditRes = await f("/api/audit-logs")
         if (!auditRes.__error) setAuditLogs(auditRes.logs || [])
@@ -493,8 +501,10 @@ function App() {
     { id: "admin", label: "Logs", superadminOnly: false },
     { id: "ports", label: "Listening", superadminOnly: false },
     { id: "connections", label: "Connections", superadminOnly: false },
+    { id: "network", label: "Network", superadminOnly: false },
     { id: "compliance", label: "Compliance", superadminOnly: true },
     { id: "settings", label: t("nav.settings"), superadminOnly: true },
+    { id: "raw", label: "Raw", superadminOnly: false },
   ].filter((item) => !item.superadminOnly || user?.role === "superadmin")
 
   const currentViewLabel =
@@ -698,6 +708,21 @@ function App() {
           />
         )}
 
+        {view === "network" && (
+          <NetworkPanel
+            networkData={networkData}
+            onRefresh={async () => {
+              const res = await fetch("/api/network/refresh", {
+                method: "POST",
+                headers: authHeaders,
+              })
+              if (res.ok) {
+                setNetworkData(await res.json())
+              }
+            }}
+          />
+        )}
+
         {view === "admin" && (
           <AdminPanel
             auditLogs={auditLogs}
@@ -733,6 +758,10 @@ function App() {
             apiAction={apiAction}
             apiJson={apiJson}
           />
+        )}
+
+        {view === "raw" && (
+          <RawUfwPanel token={token} apiJson={apiJson} />
         )}
 
       </main>

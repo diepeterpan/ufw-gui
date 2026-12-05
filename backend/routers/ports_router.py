@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 
 from backend.routers.ufw_router import _rule_to_export_dict, get_rules
 from backend.services.auth_service import get_current_user
+from backend.services.network_service import get_network_topology
 from backend.services.port_scanner_service import (
     enrich_connections_with_rules,
     enrich_ports_with_rules,
@@ -85,6 +86,18 @@ async def list_active_connections(counters: bool = False, user=current_user_depe
     )
 
 
+@router.get("/network")
+async def get_network_view(_user=current_user_dependency):
+    """Return cached host interfaces, Docker networks, and UFW topology correlation."""
+    return await get_network_topology(force_refresh=False)
+
+
+@router.post("/network/refresh")
+async def refresh_network_view(_user=current_user_dependency):
+    """Force a fresh host & Docker network topology scan."""
+    return await get_network_topology(force_refresh=True)
+
+
 @router.post("/connections/refresh")
 async def refresh_active_connections(counters: bool = False, user=current_user_dependency):
     """Force a fresh active-connections scan (`ss -tupn(i)`) and match UFW rules."""
@@ -98,3 +111,15 @@ async def refresh_active_connections(counters: bool = False, user=current_user_d
             listening_ports=listening.get("rows", []),
         )
     )
+
+
+@router.get("/network")
+async def get_network_view(_user=current_user_dependency):
+    """Return cached host interfaces, Docker networks, and UFW topology correlation."""
+    return await get_network_topology(force_refresh=False)
+
+
+@router.post("/network/refresh")
+async def refresh_network_view(_user=current_user_dependency):
+    """Force a fresh host & Docker network topology scan."""
+    return await get_network_topology(force_refresh=True)

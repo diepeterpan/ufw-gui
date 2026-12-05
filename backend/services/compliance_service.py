@@ -21,6 +21,7 @@ from backend.services import (
     disabled_rules_service,
     filesystem_service,
     inactive_rules_service,
+    network_service,
     port_scanner_service,
     schedules_service,
     system_diagnostics,
@@ -174,6 +175,11 @@ async def build_compliance_snapshot(stale_days: int = 30) -> dict[str, Any]:
         bl_hits = await blocklists_service.get_blocklist_rule_hits()
     except Exception:
         bl_hits = {}
+
+    try:
+        net_topo = await network_service.get_network_topology(force_refresh=False)
+    except Exception:
+        net_topo = {"summary": {}, "forwarding": {"ipv4": False, "ipv6": False}}
 
     stats_24h = database_service.get_stats_last_24h()
     recent_audits = database_service.get_audit_logs(limit=15)
@@ -399,6 +405,10 @@ async def build_compliance_snapshot(stale_days: int = 30) -> dict[str, Any]:
             "docker_nat_ports": docker_nat_ports[:25],
         },
         "recent_audits": recent_audits,
+        "network": {
+            "summary": net_topo.get("summary", {}),
+            "forwarding": net_topo.get("forwarding", {}),
+        },
         "archive": archive,
     }
 
@@ -601,6 +611,17 @@ def render_compliance_pdf(snapshot: dict[str, Any], generated_by: str, app_versi
         r.cell(f"{bl.get('feed_count', 0)} feeds ({bl.get('total_entries', 0):,} CIDRs)")
         r.cell("Blocklist Rules / Hits", style=kv_label_style)
         r.cell(f"{bl.get('rule_count', 0)} rules / {bl.get('total_hits', 0):,} pkts")
+
+        net_sum = (snapshot.get("network") or {}).get("summary") or {}
+        net_fwd = (snapshot.get("network") or {}).get("forwarding") or {}
+        r = table.row()
+        r.cell("Network Topology", style=kv_label_style)
+        r.cell(
+            f"Uplink={net_sum.get('default_uplink') or 'none'}, LAN={net_sum.get('lan_count', 0)}, "
+            f"VPN={net_sum.get('vpn_count', 0)}, Bridges={net_sum.get('docker_bridge_count', 0)}"
+        )
+        r.cell("IP Forwarding", style=kv_label_style)
+        r.cell(f"IPv4={'On' if net_fwd.get('ipv4') else 'Off'} / IPv6={'On' if net_fwd.get('ipv6') else 'Off'}")
     pdf.set_font("Helvetica", "I", 7.5)
     pdf.set_text_color(100, 116, 139)
     pdf.cell(0, 5, f"Note: Host uptime is {uptime_human}. Kernel iptables hit counters reset on firewall reload or host reboot.", new_x="LMARGIN", new_y="NEXT")

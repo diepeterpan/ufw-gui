@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.10.0
+
+### Added
+- **Network Topology & UFW Helper (`Network` menu view):**
+  - Added `backend/services/network_service.py` and `GET /api/network` + `POST /api/network/refresh` (`ports_router.py`), classifying host interfaces (`WAN`, `LAN`, `WiFi`, `VPN`, `Docker Bridge`, `Container veth`, `Loopback`), reading kernel IPv4/IPv6 forwarding state, and correlating Docker networks & containers (including published Docker NAT ports).
+  - Added `NetworkPanel.tsx` after **Connections** (`Admin` & `SuperAdmin`) with a 3-zone visual topology diagram (**Internal & Containers** ↔ **Host (UFW Enforcement)** ↔ **LAN, WiFi & WAN**), traffic path correlations, UFW interface/CIDR click-to-copy helpers, and filterable **Host Interfaces** / **Docker Networks** grids.
+  - Integrated **Network Topology** & **IP Forwarding** summary into the **Compliance** snapshot and Section 1 of the PDF report (`compliance_service.py`).
+
+## 2.9.2
+
+### Added
+- **Raw UFW Read-Only Terminal (`Raw` menu view):**
+  - Added `GET /api/ufw/raw-presets` and `POST /api/ufw/raw` (`ufw_router.py`) backed by a strict read-only allowlist (`status verbose`, `status numbered`, `show raw`, `show added`, `show listening`, `show builtins`, `show before-rules`, `show user-rules`, `show after-rules`, `show logging-rules`, `app list`, `--version`).
+  - Added `RawUfwPanel.tsx` at the end of the navigation menu (`App.tsx`) for `Admin` and `SuperAdmin` users, featuring auto-run `ufw status verbose` on open, preset quick-buttons, **Run** / **Copy** / **Clear** controls, and a dark monospace terminal output pane.
+
 ## 2.9.1
 
 ### Changed

@@ -828,6 +828,39 @@ tr.port-match-deny td {
   max-width: 880px;
 }
 
+.raw-terminal {
+  margin-top: 12px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  max-height: clamp(360px, calc(100vh - 280px), 85vh);
+  overflow: auto;
+}
+
+.raw-terminal-prompt {
+  color: #38bdf8;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.raw-terminal-meta {
+  color: #94a3b8;
+  font-size: 0.78rem;
+  margin-bottom: 10px;
+}
+
+.raw-terminal-pre {
+  margin: 0;
+  white-space: pre;
+  font-family: inherit;
+}
+
 .modal-header {
   display: flex;
   justify-content: space-between;

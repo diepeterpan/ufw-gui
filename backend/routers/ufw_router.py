@@ -8,8 +8,12 @@ import logging
 import os
 import re
 import shlex
+import time
+from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
 
 from backend.services.aliases_service import attach_alias_tags, get_alias
 from backend.services.auth_service import get_current_user
@@ -1495,4 +1499,53 @@ async def get_system_info(user=current_user_dependency):
             "logging": ufw_logging,
             "defaults": defaults,
         },
+    }
+
+
+RAW_UFW_PRESETS: list[dict[str, Any]] = [
+    {"id": "status_verbose", "label": "status verbose", "args": ["status", "verbose"]},
+    {"id": "status_numbered", "label": "status numbered", "args": ["status", "numbered"]},
+    {"id": "show_raw", "label": "show raw", "args": ["show", "raw"]},
+    {"id": "show_added", "label": "show added", "args": ["show", "added"]},
+    {"id": "show_listening", "label": "show listening", "args": ["show", "listening"]},
+    {"id": "show_builtins", "label": "show builtins", "args": ["show", "builtins"]},
+    {"id": "show_before_rules", "label": "show before-rules", "args": ["show", "before-rules"]},
+    {"id": "show_user_rules", "label": "show user-rules", "args": ["show", "user-rules"]},
+    {"id": "show_after_rules", "label": "show after-rules", "args": ["show", "after-rules"]},
+    {"id": "show_logging_rules", "label": "show logging-rules", "args": ["show", "logging-rules"]},
+    {"id": "app_list", "label": "app list", "args": ["app", "list"]},
+    {"id": "version", "label": "--version", "args": ["--version"]},
+]
+
+_RAW_PRESET_MAP: dict[str, dict[str, Any]] = {p["id"]: p for p in RAW_UFW_PRESETS}
+
+
+class RawUfwRequest(BaseModel):
+    preset: str = Field(..., min_length=1, max_length=32)
+
+
+@router.get("/ufw/raw-presets")
+async def get_raw_ufw_presets(_user=current_user_dependency):
+    return {
+        "presets": [
+            {"id": p["id"], "label": p["label"], "command": f"ufw {p['label']}"}
+            for p in RAW_UFW_PRESETS
+        ]
+    }
+
+
+@router.post("/ufw/raw")
+async def run_raw_ufw_readonly(data: RawUfwRequest, _user=current_user_dependency):
+    preset = _RAW_PRESET_MAP.get(data.preset.strip())
+    if preset is None:
+        raise HTTPException(status_code=400, detail="Unknown read-only UFW preset.")
+    t0 = time.monotonic()
+    output = await run_ufw(*preset["args"])
+    duration_ms = round((time.monotonic() - t0) * 1000, 1)
+    return {
+        "preset": preset["id"],
+        "command": f"ufw {preset['label']}",
+        "output": output or "",
+        "executed_at": datetime.now(timezone.utc).isoformat(),
+        "duration_ms": duration_ms,
     }
