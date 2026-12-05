@@ -134,6 +134,18 @@ export const en = {
   "snapshots.notice":
     "Snapshot creation and restore are disabled. Existing snapshots are retained for manual inspection.",
   "snapshots.empty": "No snapshots are available for manual review.",
+  "common.add": "Add",
+  "common.save": "Save",
+  "common.cancel": "Cancel",
+  "common.edit": "Edit",
+  "common.delete": "Delete",
+  "common.reset": "Reset",
+  "common.readonly": "Read-only",
+  "blocklists.title": "Curated Blocklists",
+  "blocklists.empty": "No blocklist feeds configured yet. Add a curated threat feed or custom IP/CIDR URL.",
+  "compliance.title": "Audit & Compliance",
+  "compliance.refresh": "Refresh",
+  "compliance.generate_pdf": "Generate & Download PDF",
 } as const;
 
 export type MessageKey = keyof typeof en;

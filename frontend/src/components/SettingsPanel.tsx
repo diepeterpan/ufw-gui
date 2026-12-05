@@ -238,26 +238,18 @@ function SettingsPanel({
                   <td>
                     <span className="badge">{ch.type.toUpperCase()}</span>
                   </td>
-                  <td style={{ textAlign: "center", fontWeight: 700 }}>
+                  <td style={{ textAlign: "center" }}>
                     {ch.events?.audit !== false ? (
-                      <span style={{ color: "#16a34a" }} title="Audit alerts enabled">
-                        ✓
-                      </span>
+                      <span className="badge-ok" title="Audit alerts enabled">Yes</span>
                     ) : (
-                      <span style={{ color: "#dc2626" }} title="Audit alerts disabled">
-                        ✕
-                      </span>
+                      <span className="badge-danger" title="Audit alerts disabled">No</span>
                     )}
                   </td>
-                  <td style={{ textAlign: "center", fontWeight: 700 }}>
+                  <td style={{ textAlign: "center" }}>
                     {ch.events?.intrusion !== false ? (
-                      <span style={{ color: "#16a34a" }} title="Intrusion alerts enabled">
-                        ✓
-                      </span>
+                      <span className="badge-ok" title="Intrusion alerts enabled">Yes</span>
                     ) : (
-                      <span style={{ color: "#dc2626" }} title="Intrusion alerts disabled">
-                        ✕
-                      </span>
+                      <span className="badge-danger" title="Intrusion alerts disabled">No</span>
                     )}
                   </td>
                   <td>

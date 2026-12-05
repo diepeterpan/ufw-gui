@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
 import type { AliasItem } from "./AliasesPanel";
+import ScheduleWindowEditor from "./ScheduleWindowEditor";
 
 export interface RuleFormData {
   action: string;
@@ -336,12 +337,8 @@ function RuleModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal-card"
-        style={{
-          maxWidth: scheduleDraft.enabled ? "880px" : "460px",
-          padding: "14px",
-          transition: "max-width 0.18s ease",
-        }}
+        className={scheduleDraft.enabled ? "modal-card modal-card--wide" : "modal-card"}
+        style={{ padding: "14px" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
@@ -657,125 +654,11 @@ function RuleModal({
             </div>
 
             {scheduleDraft.enabled && (
-              <div
-                className="add-form-col"
-                style={{
-                  gap: "10px",
-                  padding: "12px",
-                  borderRadius: "8px",
-                  border: "1px solid var(--border-subtle, rgba(148, 163, 184, 0.25))",
-                }}
-              >
-                <h4 style={{ margin: 0, fontSize: "0.95rem" }}>Schedule Window</h4>
-                {schedules.length > 0 && (
-                  <div className="add-form-col">
-                    <label>Schedule</label>
-                    <select
-                      value={scheduleDraft.scheduleId || "__new__"}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === "__new__") {
-                          setScheduleDraft({
-                            enabled: true,
-                            scheduleId: undefined,
-                            name: "",
-                            days: [0, 1, 2, 3, 4],
-                            start_time: "08:00",
-                            end_time: "18:00",
-                            expires_at: "",
-                          });
-                        } else {
-                          const picked = schedules.find((s: any) => s.id === val);
-                          setScheduleDraft({
-                            enabled: true,
-                            scheduleId: val,
-                            name: picked?.name || "",
-                            days: Array.isArray(picked?.days) ? picked.days : [0, 1, 2, 3, 4],
-                            start_time: picked?.start_time || "08:00",
-                            end_time: picked?.end_time || "18:00",
-                            expires_at: picked?.expires_at ? String(picked.expires_at).slice(0, 16) : "",
-                          });
-                        }
-                      }}
-                    >
-                      {schedules.map((s: any) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.start_time}–{s.end_time})
-                        </option>
-                      ))}
-                      <option value="__new__">+ Create new schedule...</option>
-                    </select>
-                  </div>
-                )}
-                {scheduleDraft.scheduleId ? (
-                  <p style={{ margin: 0, fontSize: "0.85em", color: "var(--text-muted)" }}>
-                    Reusing schedule <strong>{scheduleDraft.name}</strong> ({scheduleDraft.start_time}–
-                    {scheduleDraft.end_time}). Edit shared settings in the Rule Schedules table.
-                  </p>
-                ) : (
-                  <>
-                <div className="add-form-col">
-                  <label>Schedule Name</label>
-                  <input
-                    value={scheduleDraft.name}
-                    onChange={(e) => setScheduleDraft({ ...scheduleDraft, name: e.target.value })}
-                    placeholder="e.g. Business Hours"
-                    maxLength={80}
-                  />
-                </div>
-                <div className="add-form-col">
-                  <label>Days of Week</label>
-                  <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
-                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, dayIdx) => {
-                      const active = scheduleDraft.days.includes(dayIdx);
-                      return (
-                        <button
-                          key={label}
-                          type="button"
-                          className={active ? "btn-primary" : "btn-slate"}
-                          style={{ padding: "4px 9px", fontSize: "0.8rem" }}
-                          onClick={() => {
-                            const nextDays = active
-                              ? scheduleDraft.days.filter((d) => d !== dayIdx)
-                              : [...scheduleDraft.days, dayIdx].sort((a, b) => a - b);
-                            setScheduleDraft({ ...scheduleDraft, days: nextDays });
-                          }}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                  <div className="add-form-col">
-                    <label>Start Time</label>
-                    <input
-                      type="time"
-                      value={scheduleDraft.start_time}
-                      onChange={(e) => setScheduleDraft({ ...scheduleDraft, start_time: e.target.value })}
-                    />
-                  </div>
-                  <div className="add-form-col">
-                    <label>End Time</label>
-                    <input
-                      type="time"
-                      value={scheduleDraft.end_time}
-                      onChange={(e) => setScheduleDraft({ ...scheduleDraft, end_time: e.target.value })}
-                    />
-                  </div>
-                </div>
-                <div className="add-form-col">
-                  <label>Expires At (optional)</label>
-                  <input
-                    type="datetime-local"
-                    value={scheduleDraft.expires_at}
-                    onChange={(e) => setScheduleDraft({ ...scheduleDraft, expires_at: e.target.value })}
-                  />
-                </div>
-                  </>
-                )}
-              </div>
+              <ScheduleWindowEditor
+                schedules={schedules}
+                draft={scheduleDraft}
+                onChange={setScheduleDraft}
+              />
             )}
           </div>
 

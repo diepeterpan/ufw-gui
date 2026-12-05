@@ -13,6 +13,7 @@ interface AliasesPanelProps {
   aliases: AliasItem[];
   rules?: any[];
   rulesHash?: string;
+  readOnly?: boolean;
   apiJson: (url: string, method: string, body?: any) => Promise<{ ok: boolean; error?: string }>;
   apiAction: (
     url: string,
@@ -28,7 +29,7 @@ function getRulesForAlias(rules: any[], aliasName: string): any[] {
   return rules.filter((r) => tagRe.test(String(r.comment || "")));
 }
 
-function AliasesPanel({ aliases, rules = [], rulesHash = "", apiJson, apiAction }: AliasesPanelProps) {
+function AliasesPanel({ aliases, rules = [], rulesHash = "", readOnly = false, apiJson, apiAction }: AliasesPanelProps) {
   const { showToast } = useToast();
   const [filter, setFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -152,12 +153,15 @@ function AliasesPanel({ aliases, rules = [], rulesHash = "", apiJson, apiAction 
       <div className="ufw-status-row" style={{ marginBottom: "12px", gap: "12px", flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           <h2 style={{ margin: 0 }}>Aliases</h2>
+          {readOnly && <span className="badge-muted">Read-only</span>}
         </div>
 
         <div className="ufw-status-actions" style={{ flexWrap: "wrap" }}>
-          <button type="button" className="btn-primary" onClick={openAdd}>
-            Add
-          </button>
+          {!readOnly && (
+            <button type="button" className="btn-primary" onClick={openAdd}>
+              Add
+            </button>
+          )}
           <input
             className="toolbar-control"
             value={filter}
@@ -183,7 +187,7 @@ function AliasesPanel({ aliases, rules = [], rulesHash = "", apiJson, apiAction 
               <th>Entries</th>
               <th>Description</th>
               <th>UFW Rules</th>
-              <th>Manage</th>
+              {!readOnly && <th>Manage</th>}
             </tr>
           </thead>
           <tbody>
@@ -205,11 +209,11 @@ function AliasesPanel({ aliases, rules = [], rulesHash = "", apiJson, apiAction 
                   </td>
                   <td>{alias.description || "-"}</td>
                   <td>{ruleCount}</td>
+                  {!readOnly && (
                   <td className="rule-actions">
                     <button
                       type="button"
-                      className="btn-primary"
-                      style={{ height: "auto", padding: "5px 12px", fontSize: "0.8em", borderRadius: "5px", border: "1px solid transparent" }}
+                      className="btn-mini-primary"
                       disabled={ruleCount === 0}
                       title={
                         ruleCount === 0
@@ -242,12 +246,13 @@ function AliasesPanel({ aliases, rules = [], rulesHash = "", apiJson, apiAction 
                       Delete
                     </button>
                   </td>
+                  )}
                 </tr>
               );
             })}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={5} className="empty">
+                <td colSpan={readOnly ? 4 : 5} className="empty">
                   No IP/CIDR aliases configured yet.
                 </td>
               </tr>

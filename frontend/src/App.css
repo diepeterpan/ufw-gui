@@ -29,6 +29,18 @@
   --control-pad-x: 12px;
   --control-radius: 5px;
   --control-height: 32px;
+  --status-ok: #2e8b57;
+  --status-ok-bg: rgba(99, 193, 134, 0.18);
+  --status-warn: #b4691e;
+  --status-warn-bg: rgba(230, 164, 88, 0.2);
+  --status-danger: #c44545;
+  --status-danger-bg: rgba(232, 110, 110, 0.18);
+  --status-muted: #64748b;
+  --status-muted-bg: rgba(148, 163, 184, 0.18);
+}
+
+input[type="checkbox"] {
+  width: auto;
 }
 
 * { box-sizing: border-box; }
@@ -575,6 +587,53 @@ body {
   color: #ffffff;
 }
 
+.btn-mini-primary {
+  background: var(--accent-blue);
+  border: 1px solid transparent;
+  color: #ffffff;
+  padding: 5px 12px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 0.8em;
+  font-weight: 600;
+  transition: 0.15s;
+  white-space: nowrap;
+}
+
+.btn-mini-primary:hover:not(:disabled) {
+  background: var(--accent-blue-hover);
+}
+
+.btn-mini-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-danger {
+  height: var(--control-height);
+  background: var(--status-danger);
+  color: #ffffff;
+  padding: 0 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--control-radius);
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .btn-mini-slate {
   background: var(--bg-panel, rgba(148, 163, 184, 0.14));
   border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.35));
@@ -701,6 +760,38 @@ tr.port-match-deny td {
   filter: brightness(0.92);
 }
 
+.badge-ok,
+.badge-warn,
+.badge-danger,
+.badge-muted {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-ok {
+  background: var(--status-ok-bg);
+  color: var(--status-ok);
+}
+
+.badge-warn {
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+}
+
+.badge-danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+.badge-muted {
+  background: var(--status-muted-bg);
+  color: var(--status-muted);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -722,6 +813,19 @@ tr.port-match-deny td {
   border-radius: 10px;
   padding: 16px;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  transition: max-width 0.18s ease;
+}
+
+.modal-card--sm {
+  max-width: 420px;
+}
+
+.modal-card--md {
+  max-width: 480px;
+}
+
+.modal-card--wide {
+  max-width: 880px;
 }
 
 .modal-header {

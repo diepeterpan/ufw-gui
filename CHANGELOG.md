@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.1
+
+### Changed
+- **PDF Report & UI Consistency Polish:**
+  - Updated Compliance PDF (`compliance_service.py`) and Email alerts (`notification_service.py`) to embed the app's `favicon.svg` logo, lightened the PDF slate/status palette by ~33%, and converted report sections into full-width `fpdf2` bordered data grids.
+  - Added muted status CSS tokens (`--status-ok`, `--status-warn`, `--status-danger`, `--status-muted`), shared `.badge-*` classes, `.btn-mini-primary`, `.btn-danger`, `.modal-card--sm/md/wide`, and global `input[type="checkbox"] { width: auto; }` in `App.css`.
+  - Unified non-SuperAdmin `Read-only` header badges across **Aliases**, **Blocklists**, and **Blocklist** rules, added **Filter / Reset** toolbars to all 4 **Compliance** tabs (`CompliancePanel.tsx`), extracted `ScheduleWindowEditor.tsx` and `utils/format.ts`, and standardized `useToast()` + `apiJson()` error handling.
+
 ## 2.9.0
 
 ### Added

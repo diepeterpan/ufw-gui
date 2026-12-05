@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { en, useI18n, type MessageKey } from "../i18n";
+import { formatBytes } from "../utils/format";
 import { getBulkRemoveLockoutWarnings, getDeleteRuleLockoutWarnings } from "../utils/lockoutGuard";
 import { ScheduleClockIcon } from "./RuleDetailsModal";
+import ScheduleWindowEditor from "./ScheduleWindowEditor";
 import { useToast } from "./Toast";
 
 interface RulesTableProps {
@@ -26,18 +28,6 @@ interface RulesTableProps {
   onEditInactive?: (item: any) => void;
   onAddRule?: () => void;
   onDownloadRules?: (selectedOnlyRules?: any[]) => void;
-}
-
-function formatHitBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  let val = bytes;
-  let idx = 0;
-  while (val >= 1024 && idx < units.length - 1) {
-    val /= 1024;
-    idx += 1;
-  }
-  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
 function RulesTable({
@@ -716,7 +706,7 @@ function RulesTable({
                   {showHits && (
                     <td>
                       {hitsMap[idStr]
-                        ? `${hitsMap[idStr].packets} (${formatHitBytes(hitsMap[idStr].bytes)})`
+                        ? `${hitsMap[idStr].packets} (${formatBytes(hitsMap[idStr].bytes)})`
                         : "0 (0 B)"}
                     </td>
                   )}
@@ -1346,7 +1336,10 @@ function RulesTable({
           return (
             <>
               <div className="ufw-status-row" style={{ marginBottom: "10px", gap: "12px", flexWrap: "wrap" }}>
-                <h2 style={{ margin: 0 }}>Blocklist</h2>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                  <h2 style={{ margin: 0 }}>Blocklist</h2>
+                  {!isSuperadmin && <span className="badge-muted">{t("common.readonly")}</span>}
+                </div>
                 <div className="ufw-status-actions" style={{ flexWrap: "wrap" }}>
                   {authHeaders && (
                     <button
@@ -1423,7 +1416,7 @@ function RulesTable({
                       <th>Schedule</th>
                       {showHits && <th>Hits</th>}
                       <th>Status</th>
-                      <th>{t("rules.manage")}</th>
+                      {isSuperadmin && <th>{t("rules.manage")}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1433,7 +1426,7 @@ function RulesTable({
                 return (
                   <tr key={br.id}>
                     <td>
-                      <span className="badge" style={{ background: "rgba(59,130,246,0.16)", color: "#60a5fa", marginRight: "6px" }}>
+                      <span className="badge" style={{ marginRight: "6px" }}>
                         [blocklist:{br.feed_name}]
                       </span>
                       <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
@@ -1464,30 +1457,23 @@ function RulesTable({
                     </td>
                     {showHits && (
                       <td className="mono" style={{ fontSize: "0.8rem" }}>
-                        {hit ? `${hit.packets.toLocaleString()} pkts (${formatHitBytes(hit.bytes)})` : "0 pkts"}
+                        {hit ? `${hit.packets.toLocaleString()} pkts (${formatBytes(hit.bytes)})` : "0 pkts"}
                       </td>
                     )}
                     <td>
                       {!br.enabled ? (
-                        <span className="badge" style={{ background: "rgba(148,163,184,0.2)", color: "#94a3b8" }}>
-                          Disabled
-                        </span>
+                        <span className="badge-muted">Disabled</span>
                       ) : br.effective_active ? (
-                        <span className="badge" style={{ background: "rgba(16,185,129,0.2)", color: "#34d399" }}>
-                          Active
-                        </span>
+                        <span className="badge-ok">Active</span>
                       ) : (
-                        <span className="badge" style={{ background: "rgba(245,158,11,0.2)", color: "#fbbf24" }}>
-                          Outside Schedule
-                        </span>
+                        <span className="badge-warn">Outside Schedule</span>
                       )}
                     </td>
-                    <td>
-                      {isSuperadmin ? (
-                        <div style={{ display: "flex", gap: "6px" }}>
+                    {isSuperadmin && (
+                      <td className="rule-actions">
                           <button
                             type="button"
-                            className="btn-mini-edit"
+                            className="btn-mini-slate"
                             onClick={async () => {
                               try {
                                 const res = await fetch(`/api/blocklists/rules/${encodeURIComponent(br.id)}/toggle`, {
@@ -1533,7 +1519,7 @@ function RulesTable({
                               setBlocklistModalOpen(true);
                             }}
                           >
-                            Edit
+                            {t("common.edit")}
                           </button>
                           <button
                             type="button"
@@ -1542,17 +1528,14 @@ function RulesTable({
                           >
                             {t("rules.delete")}
                           </button>
-                        </div>
-                      ) : (
-                        <span style={{ color: "var(--text-muted)", fontSize: "0.8rem" }}>Read-only</span>
-                      )}
-                    </td>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
                     {filteredBlocklistRules.length === 0 && (
                       <tr>
-                        <td colSpan={showHits ? 9 : 8} className="empty">
+                        <td colSpan={(showHits ? 8 : 7) + (isSuperadmin ? 1 : 0)} className="empty">
                           {blNeedle
                             ? "No matching blocklist rules."
                             : "No blocklist rules configured. Add a feed in Blocklists and attach a rule here."}
@@ -2171,12 +2154,8 @@ function RulesTable({
       {blocklistModalOpen && (
         <div className="modal-backdrop" onClick={() => setBlocklistModalOpen(false)}>
           <div
-            className="modal-card"
-            style={{
-              maxWidth: blScheduleDraft.enabled ? "880px" : "460px",
-              padding: "14px",
-              transition: "max-width 0.18s ease",
-            }}
+            className={blScheduleDraft.enabled ? "modal-card modal-card--wide" : "modal-card"}
+            style={{ padding: "14px" }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
@@ -2354,125 +2333,11 @@ function RulesTable({
                 </div>
 
                 {blScheduleDraft.enabled && (
-                  <div
-                    className="add-form-col"
-                    style={{
-                      gap: "10px",
-                      padding: "12px",
-                      borderRadius: "8px",
-                      border: "1px solid var(--border-subtle, rgba(148, 163, 184, 0.25))",
-                    }}
-                  >
-                    <h4 style={{ margin: 0, fontSize: "0.95rem" }}>Schedule Window</h4>
-                    {schedules.length > 0 && (
-                      <div className="add-form-col">
-                        <label>Schedule</label>
-                        <select
-                          value={blScheduleDraft.scheduleId || "__new__"}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === "__new__") {
-                              setBlScheduleDraft({
-                                enabled: true,
-                                scheduleId: undefined,
-                                name: "",
-                                days: [0, 1, 2, 3, 4],
-                                start_time: "08:00",
-                                end_time: "18:00",
-                                expires_at: "",
-                              });
-                            } else {
-                              const picked = schedules.find((s: any) => s.id === val);
-                              setBlScheduleDraft({
-                                enabled: true,
-                                scheduleId: val,
-                                name: picked?.name || "",
-                                days: Array.isArray(picked?.days) ? picked.days : [0, 1, 2, 3, 4],
-                                start_time: picked?.start_time || "08:00",
-                                end_time: picked?.end_time || "18:00",
-                                expires_at: picked?.expires_at ? String(picked.expires_at).slice(0, 16) : "",
-                              });
-                            }
-                          }}
-                        >
-                          {schedules.map((s: any) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name} ({s.start_time}–{s.end_time})
-                            </option>
-                          ))}
-                          <option value="__new__">+ Create new schedule...</option>
-                        </select>
-                      </div>
-                    )}
-                    {blScheduleDraft.scheduleId ? (
-                      <p style={{ margin: 0, fontSize: "0.85em", color: "var(--text-muted)" }}>
-                        Reusing schedule <strong>{blScheduleDraft.name}</strong> ({blScheduleDraft.start_time}–
-                        {blScheduleDraft.end_time}). Edit shared settings in the Rule Schedules table.
-                      </p>
-                    ) : (
-                      <>
-                        <div className="add-form-col">
-                          <label>Schedule Name</label>
-                          <input
-                            value={blScheduleDraft.name}
-                            onChange={(e) => setBlScheduleDraft({ ...blScheduleDraft, name: e.target.value })}
-                            placeholder="e.g. Business Hours"
-                            maxLength={80}
-                          />
-                        </div>
-                        <div className="add-form-col">
-                          <label>Days of Week</label>
-                          <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
-                            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, dayIdx) => {
-                              const active = blScheduleDraft.days.includes(dayIdx);
-                              return (
-                                <button
-                                  key={label}
-                                  type="button"
-                                  className={active ? "btn-primary" : "btn-slate"}
-                                  style={{ padding: "4px 9px", fontSize: "0.8rem" }}
-                                  onClick={() => {
-                                    const nextDays = active
-                                      ? blScheduleDraft.days.filter((d) => d !== dayIdx)
-                                      : [...blScheduleDraft.days, dayIdx].sort((a, b) => a - b);
-                                    setBlScheduleDraft({ ...blScheduleDraft, days: nextDays });
-                                  }}
-                                >
-                                  {label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                          <div className="add-form-col">
-                            <label>Start Time</label>
-                            <input
-                              type="time"
-                              value={blScheduleDraft.start_time}
-                              onChange={(e) => setBlScheduleDraft({ ...blScheduleDraft, start_time: e.target.value })}
-                            />
-                          </div>
-                          <div className="add-form-col">
-                            <label>End Time</label>
-                            <input
-                              type="time"
-                              value={blScheduleDraft.end_time}
-                              onChange={(e) => setBlScheduleDraft({ ...blScheduleDraft, end_time: e.target.value })}
-                            />
-                          </div>
-                        </div>
-                        <div className="add-form-col">
-                          <label>Expires At (optional)</label>
-                          <input
-                            type="datetime-local"
-                            value={blScheduleDraft.expires_at}
-                            onChange={(e) => setBlScheduleDraft({ ...blScheduleDraft, expires_at: e.target.value })}
-                          />
-                        </div>
-                      </>
-                    )}
-                  </div>
+                  <ScheduleWindowEditor
+                    schedules={schedules}
+                    draft={blScheduleDraft}
+                    onChange={setBlScheduleDraft}
+                  />
                 )}
               </div>
               <div className="modal-actions">
@@ -2490,7 +2355,7 @@ function RulesTable({
 
       {confirmDeleteBlocklistRule && (
         <div className="modal-backdrop" onClick={() => setConfirmDeleteBlocklistRule(null)}>
-          <div className="modal-card" style={{ maxWidth: "420px" }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card modal-card--sm" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>Delete Blocklist Rule?</h3>
               <button type="button" className="modal-close" onClick={() => setConfirmDeleteBlocklistRule(null)} aria-label="Close">
@@ -2500,13 +2365,13 @@ function RulesTable({
             <p style={{ fontSize: "0.9rem", color: "var(--text-muted)" }}>
               Remove blocklist rule for <strong>[blocklist:{confirmDeleteBlocklistRule.feed_name}]</strong> ({confirmDeleteBlocklistRule.direction?.toUpperCase()} {confirmDeleteBlocklistRule.action?.toUpperCase()})?
             </p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
+            <div className="modal-actions">
               <button type="button" className="btn-slate" onClick={() => setConfirmDeleteBlocklistRule(null)}>
-                Cancel
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
-                className="btn-mini-ban"
+                className="btn-danger"
                 onClick={async () => {
                   const target = confirmDeleteBlocklistRule;
                   setConfirmDeleteBlocklistRule(null);

@@ -196,23 +196,23 @@ function App() {
     url: string,
     method: string,
     body?: any
-  ): Promise<{ ok: boolean; error?: string }> => {
+  ): Promise<{ ok: boolean; error?: string; data?: any }> => {
     try {
       const res = await fetch(url, {
         method,
         headers: authHeaders,
         body: body !== undefined ? JSON.stringify(body) : null,
       })
+      const data = await res.json().catch(() => ({}))
       if (res.ok) {
         fetchData()
-        return { ok: true }
+        return { ok: true, data }
       }
-      const data = await res.json().catch(() => ({}))
       const detail =
         typeof data?.detail === "string"
           ? data.detail
           : `Request failed (HTTP ${res.status})`
-      return { ok: false, error: detail }
+      return { ok: false, error: detail, data }
     } catch {
       return { ok: false, error: t("alert.backend_unreachable") }
     }
@@ -637,6 +637,7 @@ function App() {
             aliases={aliases}
             rules={rules}
             rulesHash={rulesHash}
+            readOnly={user?.role !== "superadmin"}
             apiJson={apiJson}
             apiAction={apiAction}
           />
@@ -647,18 +648,14 @@ function App() {
             feeds={blocklistsData.feeds}
             rules={blocklistsData.rules}
             presets={blocklistPresets}
-            token={token}
+            apiJson={apiJson}
             onRefresh={fetchData}
-            onNotify={(msg, type = "success") => showToast(msg, type)}
             readOnly={user?.role !== "superadmin"}
           />
         )}
 
         {view === "compliance" && user?.role === "superadmin" && (
-          <CompliancePanel
-            token={token}
-            onNotify={(msg, type = "success") => showToast(msg, type)}
-          />
+          <CompliancePanel token={token} apiJson={apiJson} />
         )}
 
         {view === "ports" && (

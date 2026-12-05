@@ -1,23 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useI18n } from "../i18n";
+import { formatBytes, formatDateTime } from "../utils/format";
+import { useToast } from "./Toast";
 
 interface CompliancePanelProps {
   token: string;
-  onNotify: (msg: string, type?: "success" | "error") => void;
+  apiJson: (url: string, method: string, body?: any) => Promise<{ ok: boolean; error?: string; data?: any }>;
 }
 
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  let val = bytes;
-  let idx = 0;
-  while (val >= 1024 && idx < units.length - 1) {
-    val /= 1024;
-    idx += 1;
-  }
-  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
-}
-
-export default function CompliancePanel({ token, onNotify }: CompliancePanelProps) {
+export default function CompliancePanel({ token, apiJson }: CompliancePanelProps) {
+  const { t } = useI18n();
+  const { showToast } = useToast();
   const [tab, setTab] = useState<"overview" | "rules" | "exposure" | "archive">("overview");
   const [staleDays, setStaleDays] = useState<number>(30);
   const [snapshot, setSnapshot] = useState<any | null>(null);
@@ -25,6 +18,11 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
   const [generating, setGenerating] = useState(false);
   const [confirmDeleteReport, setConfirmDeleteReport] = useState<any | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [findingsFilter, setFindingsFilter] = useState("");
+  const [rulesFilter, setRulesFilter] = useState("");
+  const [exposureFilter, setExposureFilter] = useState("");
+  const [archiveFilter, setArchiveFilter] = useState("");
 
   const authHeaders: Record<string, string> = {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -40,7 +38,7 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
       if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
       setSnapshot(data);
     } catch (err: any) {
-      onNotify(err?.message || "Failed to load compliance report", "error");
+      showToast(err?.message || "Failed to load compliance report", "error");
     } finally {
       setLoading(false);
     }
@@ -67,27 +65,24 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      onNotify(err?.message || "Failed to download report", "error");
+      showToast(err?.message || "Failed to download report", "error");
     }
   };
 
   const handleGenerateAndDownload = async () => {
     setGenerating(true);
     try {
-      const res = await fetch(`/api/compliance/reports/generate?stale_days=${staleDays}`, {
-        method: "POST",
-        headers: authHeaders,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
-      const created = data?.report;
-      onNotify(`Compliance report ${created?.filename || ""} archived.`, "success");
+      const res = await apiJson(`/api/compliance/reports/generate?stale_days=${staleDays}`, "POST");
+      if (!res.ok) {
+        showToast(res.error || "Failed to generate compliance PDF", "error");
+        return;
+      }
+      const created = res.data?.report;
+      showToast(`Compliance report ${created?.filename || ""} archived.`, "success");
       if (created?.id) {
         await downloadSavedReport(created.id, created.filename);
       }
       await loadSnapshot();
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to generate compliance PDF", "error");
     } finally {
       setGenerating(false);
     }
@@ -97,17 +92,14 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
     if (!confirmDeleteReport) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/compliance/reports/${encodeURIComponent(confirmDeleteReport.id)}`, {
-        method: "DELETE",
-        headers: authHeaders,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
-      onNotify(`Deleted archived report ${confirmDeleteReport.filename}`, "success");
+      const res = await apiJson(`/api/compliance/reports/${encodeURIComponent(confirmDeleteReport.id)}`, "DELETE");
+      if (!res.ok) {
+        showToast(res.error || "Failed to delete report", "error");
+        return;
+      }
+      showToast(`Deleted archived report ${confirmDeleteReport.filename}`, "success");
       setConfirmDeleteReport(null);
       await loadSnapshot();
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to delete report", "error");
     } finally {
       setDeleting(false);
     }
@@ -121,8 +113,57 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
   const unmatchedPorts: any[] = snapshot?.exposure?.unmatched_host_ports || [];
   const dockerPorts: any[] = snapshot?.exposure?.docker_nat_ports || [];
 
+  const findingsNeedle = findingsFilter.trim().toLowerCase();
+  const filteredFindings = useMemo(
+    () =>
+      findingsNeedle
+        ? findings.filter((f) =>
+            [f.severity, f.title, f.detail].join(" ").toLowerCase().includes(findingsNeedle)
+          )
+        : findings,
+    [findings, findingsNeedle]
+  );
+
+  const rulesNeedle = rulesFilter.trim().toLowerCase();
+  const filteredZeroHit = useMemo(
+    () =>
+      rulesNeedle
+        ? zeroHitRules.filter((zr) =>
+            [zr.id, zr.to, zr.action, zr.from, zr.comment].join(" ").toLowerCase().includes(rulesNeedle)
+          )
+        : zeroHitRules,
+    [zeroHitRules, rulesNeedle]
+  );
+
+  const exposureNeedle = exposureFilter.trim().toLowerCase();
+  const filteredExposure = useMemo(() => {
+    const combined = [
+      ...unmatchedPorts.map((p) => ({ ...p, kind: "Host Listening", note: "No explicit UFW rule (governed by default incoming policy)" })),
+      ...dockerPorts.map((p) => ({ ...p, kind: "Docker NAT", note: "Bypasses UFW input chain via Docker PREROUTING/DOCKER NAT" })),
+    ];
+    return exposureNeedle
+      ? combined.filter((p) =>
+          [p.kind, p.address, p.port, p.proto, p.process, p.note].join(" ").toLowerCase().includes(exposureNeedle)
+        )
+      : combined;
+  }, [unmatchedPorts, dockerPorts, exposureNeedle]);
+
+  const archiveNeedle = archiveFilter.trim().toLowerCase();
+  const filteredArchive = useMemo(
+    () =>
+      archiveNeedle
+        ? archiveReports.filter((r) =>
+            [r.generated_by, r.filename, r.status, r.posture_score, r.uptime_human]
+              .join(" ")
+              .toLowerCase()
+              .includes(archiveNeedle)
+          )
+        : archiveReports,
+    [archiveReports, archiveNeedle]
+  );
+
   const score = Number(snapshot?.posture_score ?? 0);
-  const scoreColor = score >= 85 ? "#16a34a" : score >= 60 ? "#d97706" : "#dc2626";
+  const scoreBadgeClass = score >= 85 ? "badge-ok" : score >= 60 ? "badge-warn" : "badge-danger";
 
   return (
     <div className="wide-pane">
@@ -160,21 +201,14 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
       <section className="glass-card" style={{ marginTop: 0 }}>
         <div className="ufw-status-row" style={{ marginBottom: "12px", gap: "12px", flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-            <h2 style={{ margin: 0 }}>Audit &amp; Compliance</h2>
+            <h2 style={{ margin: 0 }}>{t("compliance.title")}</h2>
             {snapshot && (
-              <span
-                className="badge"
-                style={{
-                  background: `${scoreColor}22`,
-                  color: scoreColor,
-                  fontWeight: 700,
-                }}
-              >
+              <span className={scoreBadgeClass}>
                 Posture: {score}/100 ({snapshot.posture_grade})
               </span>
             )}
             {snapshot?.uptime?.human && (
-              <span className="badge" title="Kernel iptables hit counters reset on firewall reload or host reboot">
+              <span className="badge-muted" title="Kernel iptables hit counters reset on firewall reload or host reboot">
                 Host Uptime: {snapshot.uptime.human}
               </span>
             )}
@@ -195,7 +229,7 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
               </select>
             </label>
             <button type="button" className="btn-slate" onClick={loadSnapshot} disabled={loading}>
-              {loading ? "Refreshing..." : "Refresh"}
+              {loading ? "Refreshing..." : t("compliance.refresh")}
             </button>
             <button
               type="button"
@@ -203,7 +237,7 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
               onClick={handleGenerateAndDownload}
               disabled={generating || !snapshot}
             >
-              {generating ? "Generating PDF..." : "Generate & Download PDF"}
+              {generating ? "Generating PDF..." : t("compliance.generate_pdf")}
             </button>
           </div>
         </div>
@@ -248,6 +282,26 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
                   </div>
                 </div>
 
+                <div className="ufw-status-row" style={{ gap: "12px", flexWrap: "wrap" }}>
+                  <h3 style={{ margin: 0 }}>Findings</h3>
+                  <div className="ufw-status-actions">
+                    <input
+                      className="toolbar-control"
+                      value={findingsFilter}
+                      onChange={(e) => setFindingsFilter(e.target.value)}
+                      placeholder="Filter findings..."
+                    />
+                    <button
+                      type="button"
+                      className="btn-slate"
+                      disabled={!findingsNeedle}
+                      onClick={() => setFindingsFilter("")}
+                    >
+                      {t("common.reset")}
+                    </button>
+                  </div>
+                </div>
+
                 <div className="table-container">
                   <table className="log-table">
                     <thead>
@@ -258,37 +312,30 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
                       </tr>
                     </thead>
                     <tbody>
-                      {findings.map((f, idx) => (
-                        <tr key={idx}>
-                          <td>
-                            <span
-                              className="badge"
-                              style={{
-                                textTransform: "uppercase",
-                                background:
-                                  f.severity === "critical" || f.severity === "high"
-                                    ? "rgba(220,38,38,0.18)"
-                                    : f.severity === "medium"
-                                      ? "rgba(217,119,6,0.18)"
-                                      : "rgba(59,130,246,0.15)",
-                                color:
-                                  f.severity === "critical" || f.severity === "high"
-                                    ? "#dc2626"
-                                    : f.severity === "medium"
-                                      ? "#d97706"
-                                      : "var(--accent-blue)",
-                              }}
-                            >
-                              {f.severity}
-                            </span>
-                          </td>
-                          <td><strong>{f.title}</strong></td>
-                          <td>{f.detail}</td>
-                        </tr>
-                      ))}
-                      {findings.length === 0 && (
+                      {filteredFindings.map((f, idx) => {
+                        const sevClass =
+                          f.severity === "critical" || f.severity === "high"
+                            ? "badge-danger"
+                            : f.severity === "medium"
+                              ? "badge-warn"
+                              : "badge-muted";
+                        return (
+                          <tr key={idx}>
+                            <td>
+                              <span className={sevClass} style={{ textTransform: "uppercase" }}>
+                                {f.severity}
+                              </span>
+                            </td>
+                            <td><strong>{f.title}</strong></td>
+                            <td>{f.detail}</td>
+                          </tr>
+                        );
+                      })}
+                      {filteredFindings.length === 0 && (
                         <tr>
-                          <td colSpan={3} className="empty">No security posture findings detected.</td>
+                          <td colSpan={3} className="empty">
+                            {findingsNeedle ? "No matching findings." : "No security posture findings detected."}
+                          </td>
                         </tr>
                       )}
                     </tbody>
@@ -299,9 +346,28 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
 
             {tab === "rules" && (
               <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-muted)" }}>
-                  Host uptime: <strong>{snapshot.uptime?.human}</strong>. Kernel <code>iptables</code> hit counters reset on firewall reload or host reboot and exclude <code>RELATED,ESTABLISHED</code> / Docker NAT traffic.
-                </p>
+                <div className="ufw-status-row" style={{ gap: "12px", flexWrap: "wrap" }}>
+                  <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-muted)" }}>
+                    Host uptime: <strong>{snapshot.uptime?.human}</strong>. Kernel <code>iptables</code> hit counters reset on firewall reload or host reboot.
+                  </p>
+                  <div className="ufw-status-actions">
+                    <input
+                      className="toolbar-control"
+                      value={rulesFilter}
+                      onChange={(e) => setRulesFilter(e.target.value)}
+                      placeholder="Filter 0-hit rules..."
+                    />
+                    <button
+                      type="button"
+                      className="btn-slate"
+                      disabled={!rulesNeedle}
+                      onClick={() => setRulesFilter("")}
+                    >
+                      {t("common.reset")}
+                    </button>
+                  </div>
+                </div>
+
                 <div className="table-container">
                   <table className="log-table">
                     <thead>
@@ -315,7 +381,7 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
                       </tr>
                     </thead>
                     <tbody>
-                      {zeroHitRules.map((zr) => (
+                      {filteredZeroHit.map((zr) => (
                         <tr key={zr.id}>
                           <td>{zr.id}</td>
                           <td>{zr.to}</td>
@@ -325,9 +391,11 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
                           <td className="mono">0 pkts</td>
                         </tr>
                       ))}
-                      {zeroHitRules.length === 0 && (
+                      {filteredZeroHit.length === 0 && (
                         <tr>
-                          <td colSpan={6} className="empty">All active UFW rules have recorded hits.</td>
+                          <td colSpan={6} className="empty">
+                            {rulesNeedle ? "No matching 0-hit rules." : "All active UFW rules have recorded hits."}
+                          </td>
                         </tr>
                       )}
                     </tbody>
@@ -362,104 +430,148 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
             )}
 
             {tab === "exposure" && (
-              <div className="table-container">
-                <table className="log-table">
-                  <thead>
-                    <tr>
-                      <th>Type</th>
-                      <th>Address : Port / Proto</th>
-                      <th>Process</th>
-                      <th>Note</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {unmatchedPorts.map((p, i) => (
-                      <tr key={`host-${i}`}>
-                        <td><span className="badge">Host Listening</span></td>
-                        <td className="mono">{p.address}:{p.port}/{p.proto}</td>
-                        <td>{p.process}</td>
-                        <td>No explicit UFW rule (governed by default incoming policy)</td>
-                      </tr>
-                    ))}
-                    {dockerPorts.map((p, i) => (
-                      <tr key={`docker-${i}`}>
-                        <td><span className="badge" style={{ background: "rgba(217,119,6,0.18)", color: "#d97706" }}>Docker NAT</span></td>
-                        <td className="mono">{p.address}:{p.port}/{p.proto}</td>
-                        <td>{p.process}</td>
-                        <td>Bypasses UFW input chain via Docker PREROUTING/DOCKER NAT</td>
-                      </tr>
-                    ))}
-                    {unmatchedPorts.length === 0 && dockerPorts.length === 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <div className="ufw-status-row" style={{ gap: "12px", flexWrap: "wrap" }}>
+                  <h3 style={{ margin: 0 }}>Listening &amp; Docker NAT Exposure</h3>
+                  <div className="ufw-status-actions">
+                    <input
+                      className="toolbar-control"
+                      value={exposureFilter}
+                      onChange={(e) => setExposureFilter(e.target.value)}
+                      placeholder="Filter exposure..."
+                    />
+                    <button
+                      type="button"
+                      className="btn-slate"
+                      disabled={!exposureNeedle}
+                      onClick={() => setExposureFilter("")}
+                    >
+                      {t("common.reset")}
+                    </button>
+                  </div>
+                </div>
+                <div className="table-container">
+                  <table className="log-table">
+                    <thead>
                       <tr>
-                        <td colSpan={4} className="empty">No unmatched public host ports or Docker NAT exposures detected.</td>
+                        <th>Type</th>
+                        <th>Address : Port / Proto</th>
+                        <th>Process</th>
+                        <th>Note</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {filteredExposure.map((p, i) => (
+                        <tr key={`${p.kind}-${i}`}>
+                          <td>
+                            <span className={p.kind === "Docker NAT" ? "badge-warn" : "badge-muted"}>
+                              {p.kind}
+                            </span>
+                          </td>
+                          <td className="mono">{p.address}:{p.port}/{p.proto}</td>
+                          <td>{p.process}</td>
+                          <td>{p.note}</td>
+                        </tr>
+                      ))}
+                      {filteredExposure.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="empty">
+                            {exposureNeedle
+                              ? "No matching exposures."
+                              : "No unmatched public host ports or Docker NAT exposures detected."}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
             {tab === "archive" && (
-              <div className="table-container">
-                <table className="log-table">
-                  <thead>
-                    <tr>
-                      <th>Generated</th>
-                      <th>By</th>
-                      <th>Score</th>
-                      <th>Host Uptime</th>
-                      <th>File</th>
-                      <th>Size</th>
-                      <th>Integrity</th>
-                      <th>Manage</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {archiveReports.map((rep) => (
-                      <tr key={rep.id}>
-                        <td style={{ fontSize: "0.85em" }}>{new Date(rep.generated_at).toLocaleString()}</td>
-                        <td>{rep.generated_by}</td>
-                        <td className="mono">{rep.posture_score}/100</td>
-                        <td>{rep.uptime_human}</td>
-                        <td><code>{rep.filename}</code></td>
-                        <td className="mono">{formatBytes(rep.size_bytes)}</td>
-                        <td>
-                          {rep.status === "available" ? (
-                            <span className="badge-allow">Available</span>
-                          ) : (
-                            <span className="badge" style={{ background: "rgba(220,38,38,0.18)", color: "#dc2626", textTransform: "uppercase" }}>
-                              {rep.status}
-                            </span>
-                          )}
-                        </td>
-                        <td className="rule-actions">
-                          <button
-                            type="button"
-                            className="btn-mini-edit"
-                            disabled={rep.status !== "available"}
-                            onClick={() => downloadSavedReport(rep.id, rep.filename)}
-                          >
-                            Download
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-mini-ban"
-                            onClick={() => setConfirmDeleteReport(rep)}
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {archiveReports.length === 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <div className="ufw-status-row" style={{ gap: "12px", flexWrap: "wrap" }}>
+                  <h3 style={{ margin: 0 }}>Archived Reports</h3>
+                  <div className="ufw-status-actions">
+                    <input
+                      className="toolbar-control"
+                      value={archiveFilter}
+                      onChange={(e) => setArchiveFilter(e.target.value)}
+                      placeholder="Filter reports..."
+                    />
+                    <button
+                      type="button"
+                      className="btn-slate"
+                      disabled={!archiveNeedle}
+                      onClick={() => setArchiveFilter("")}
+                    >
+                      {t("common.reset")}
+                    </button>
+                  </div>
+                </div>
+                <div className="table-container">
+                  <table className="log-table">
+                    <thead>
                       <tr>
-                        <td colSpan={8} className="empty">
-                          No archived compliance reports yet. Click <strong>Generate &amp; Download PDF</strong> to create one.
-                        </td>
+                        <th>Generated</th>
+                        <th>By</th>
+                        <th>Score</th>
+                        <th>Host Uptime</th>
+                        <th>File</th>
+                        <th>Size</th>
+                        <th>Integrity</th>
+                        <th>Manage</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {filteredArchive.map((rep) => (
+                        <tr key={rep.id}>
+                          <td style={{ fontSize: "0.85em" }}>{formatDateTime(rep.generated_at)}</td>
+                          <td>{rep.generated_by}</td>
+                          <td className="mono">{rep.posture_score}/100</td>
+                          <td>{rep.uptime_human}</td>
+                          <td><code>{rep.filename}</code></td>
+                          <td className="mono">{formatBytes(rep.size_bytes)}</td>
+                          <td>
+                            {rep.status === "available" ? (
+                              <span className="badge-ok">Available</span>
+                            ) : (
+                              <span className="badge-danger" style={{ textTransform: "uppercase" }}>
+                                {rep.status}
+                              </span>
+                            )}
+                          </td>
+                          <td className="rule-actions">
+                            <button
+                              type="button"
+                              className="btn-mini-edit"
+                              disabled={rep.status !== "available"}
+                              onClick={() => downloadSavedReport(rep.id, rep.filename)}
+                            >
+                              Download
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-mini-ban"
+                              onClick={() => setConfirmDeleteReport(rep)}
+                            >
+                              {t("common.delete")}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredArchive.length === 0 && (
+                        <tr>
+                          <td colSpan={8} className="empty">
+                            {archiveNeedle
+                              ? "No matching archived reports."
+                              : "No archived compliance reports yet. Click Generate & Download PDF to create one."}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </>
@@ -468,7 +580,7 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
 
       {confirmDeleteReport && (
         <div className="modal-backdrop" onClick={() => setConfirmDeleteReport(null)}>
-          <div className="modal-card" style={{ maxWidth: "440px" }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card modal-card--sm" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>Delete Archived Report?</h3>
               <button
@@ -485,15 +597,15 @@ export default function CompliancePanel({ token, onNotify }: CompliancePanelProp
             </p>
             <div className="modal-actions">
               <button type="button" className="btn-slate" onClick={() => setConfirmDeleteReport(null)}>
-                Cancel
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
-                className="btn-mini-ban"
+                className="btn-danger"
                 onClick={handleDeleteReport}
                 disabled={deleting}
               >
-                {deleting ? "Deleting..." : "Delete"}
+                {deleting ? "Deleting..." : t("common.delete")}
               </button>
             </div>
           </div>
