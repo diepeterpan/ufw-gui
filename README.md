@@ -23,6 +23,7 @@
 
 ### 🛠 Rule Management
 - **Full Rule Control:** Add, edit, delete, and reorder (`↑`/`↓`) `Incoming`, `Outgoing`, and `Routed` (`ufw route`) rules with application profiles, `Source`/`Destination` IP & port, interface binding (`in on` / `out on`), per-rule logging (`log` / `log-all`), and comments.
+- **Curated Blocklists (`ipset`):** Subscribe to built-in threat feeds (Spamhaus DROP/EDROP, FireHOL L1, Emerging Threats, Tor Exits, IPdeny Country GeoIP) or custom IP/CIDR URLs in the **Blocklists** view, with automatic atomic `ipset` swaps, LAN/loopback protection, and scheduled **Blocklist Rules** with live hit counters.
 - **Quick Actions & Portability:** One-click **Quick Ban IP** (`Deny`), JSON **Export**, and **Import** (`SuperAdmin` only).
 - **Immediate Apply:** Rule operations apply immediately without automatic rollback.
 

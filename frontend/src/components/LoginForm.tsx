@@ -54,7 +54,7 @@ function LoginForm({ onLogin }: LoginProps) {
             <img src="/favicon.svg" alt="" width={56} height={56} className="brand-logo" />
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
               <h2 style={{ margin: 0 }}>UFW Management</h2>
-              <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", lineHeight: 1.15 }}>
+              <span style={{ fontSize: "0.75rem", color: "var(--accent-blue-hover)", lineHeight: 1.15 }}>
                 (Uncomplicated Firewall)
               </span>
             </div>

@@ -9,6 +9,7 @@ import ConfigurePanel from "./components/ConfigurePanel"
 import PortsPanel from "./components/PortsPanel"
 import ConnectionsPanel from "./components/ConnectionsPanel"
 import AliasesPanel, { type AliasItem } from "./components/AliasesPanel"
+import BlocklistsPanel from "./components/BlocklistsPanel"
 import SettingsPanel from "./components/SettingsPanel"
 import MetricsPanel from "./components/MetricsPanel"
 import ChangePasswordModal from "./components/ChangePasswordModal"
@@ -90,6 +91,8 @@ function App() {
   })
   const [notifyChannels, setNotifyChannels] = useState<any[]>([])
   const [schedules, setSchedules] = useState<any[]>([])
+  const [blocklistsData, setBlocklistsData] = useState<{ feeds: any[]; rules: any[] }>({ feeds: [], rules: [] })
+  const [blocklistPresets, setBlocklistPresets] = useState<any[]>([])
 
   const authHeaders = useMemo(
     () => ({ "Authorization": "Bearer " + token, "Content-Type": "application/json" }),
@@ -292,6 +295,21 @@ function App() {
         if (!schedRes.__error && Array.isArray(schedRes.schedules)) {
           setSchedules(schedRes.schedules)
         }
+        const blRes = await f("/api/blocklists")
+        if (!blRes.__error && Array.isArray(blRes.feeds)) {
+          setBlocklistsData({ feeds: blRes.feeds, rules: blRes.rules || [] })
+        }
+      }
+
+      if (view === "blocklists") {
+        const blRes = await f("/api/blocklists")
+        if (!blRes.__error && Array.isArray(blRes.feeds)) {
+          setBlocklistsData({ feeds: blRes.feeds, rules: blRes.rules || [] })
+        }
+        const presetsRes = await f("/api/blocklists/presets")
+        if (!presetsRes.__error && Array.isArray(presetsRes.presets)) {
+          setBlocklistPresets(presetsRes.presets)
+        }
       }
 
       if (view === "aliases") {
@@ -315,6 +333,21 @@ function App() {
         const schedRes = await f("/api/schedules")
         if (!schedRes.__error && Array.isArray(schedRes.schedules)) {
           setSchedules(schedRes.schedules)
+        }
+        const blRes = await f("/api/blocklists")
+        if (!blRes.__error && Array.isArray(blRes.feeds)) {
+          setBlocklistsData({ feeds: blRes.feeds, rules: blRes.rules || [] })
+        }
+      }
+
+      if (view === "blocklists") {
+        const blRes = await f("/api/blocklists")
+        if (!blRes.__error && Array.isArray(blRes.feeds)) {
+          setBlocklistsData({ feeds: blRes.feeds, rules: blRes.rules || [] })
+        }
+        const presetsRes = await f("/api/blocklists/presets")
+        if (!presetsRes.__error && Array.isArray(presetsRes.presets)) {
+          setBlocklistPresets(presetsRes.presets)
         }
       }
 
@@ -455,6 +488,7 @@ function App() {
     { id: "configure", label: "Configure", superadminOnly: true },
     { id: "config", label: "Rules", superadminOnly: false },
     { id: "aliases", label: "Aliases", superadminOnly: false },
+    { id: "blocklists", label: "Blocklists", superadminOnly: false },
     { id: "admin", label: "Logs", superadminOnly: false },
     { id: "ports", label: "Listening", superadminOnly: false },
     { id: "connections", label: "Connections", superadminOnly: false },
@@ -485,7 +519,7 @@ function App() {
           />
           <div style={{ display: "flex", flexDirection: "column" }}>
             <h1>UFW Management</h1>
-            <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", lineHeight: 1.15 }}>
+            <span style={{ fontSize: "0.75rem", color: "var(--accent-blue-hover)", lineHeight: 1.15 }}>
               (Uncomplicated Firewall)
             </span>
           </div>
@@ -587,6 +621,8 @@ function App() {
             apps={apps}
             interfaces={interfaces}
             aliases={aliases}
+            blocklistFeeds={blocklistsData.feeds}
+            blocklistRules={blocklistsData.rules}
             isSuperadmin={user?.role === "superadmin"}
             pollingPaused={pollingPaused}
             apiAction={apiAction}
@@ -601,6 +637,18 @@ function App() {
             rulesHash={rulesHash}
             apiJson={apiJson}
             apiAction={apiAction}
+          />
+        )}
+
+        {view === "blocklists" && (
+          <BlocklistsPanel
+            feeds={blocklistsData.feeds}
+            rules={blocklistsData.rules}
+            presets={blocklistPresets}
+            token={token}
+            onRefresh={fetchData}
+            onNotify={(msg, type = "success") => showToast(msg, type)}
+            readOnly={user?.role !== "superadmin"}
           />
         )}
 

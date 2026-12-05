@@ -16,6 +16,8 @@ interface DashboardProps {
   apps?: string[];
   interfaces?: string[];
   aliases?: AliasItem[];
+  blocklistFeeds?: any[];
+  blocklistRules?: any[];
   isSuperadmin?: boolean;
   pollingPaused?: boolean;
   apiAction: (url: string, method: string, body?: any, extraHeaders?: Record<string, string>) => void;
@@ -133,6 +135,8 @@ function Dashboard({
   apps = [],
   interfaces = [],
   aliases = [],
+  blocklistFeeds = [],
+  blocklistRules = [],
   isSuperadmin = false,
   pollingPaused = false,
   apiAction,
@@ -338,6 +342,9 @@ function Dashboard({
         disabledRules={disabledRules}
         inactiveRules={inactiveRules}
         schedules={schedules}
+        blocklistFeeds={blocklistFeeds}
+        blocklistRules={blocklistRules}
+        interfaces={interfaces}
         getRuleSchedule={getRuleSchedule}
         rulesHash={rulesHash}
         authHeaders={authHeaders}

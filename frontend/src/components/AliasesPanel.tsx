@@ -152,12 +152,12 @@ function AliasesPanel({ aliases, rules = [], rulesHash = "", apiJson, apiAction 
       <div className="ufw-status-row" style={{ marginBottom: "12px", gap: "12px", flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           <h2 style={{ margin: 0 }}>Aliases</h2>
-          <button type="button" className="btn-primary" onClick={openAdd}>
-            Add Alias
-          </button>
         </div>
 
-        <div className="ufw-status-actions">
+        <div className="ufw-status-actions" style={{ flexWrap: "wrap" }}>
+          <button type="button" className="btn-primary" onClick={openAdd}>
+            Add
+          </button>
           <input
             className="toolbar-control"
             value={filter}
@@ -209,6 +209,7 @@ function AliasesPanel({ aliases, rules = [], rulesHash = "", apiJson, apiAction 
                     <button
                       type="button"
                       className="btn-primary"
+                      style={{ height: "auto", padding: "5px 12px", fontSize: "0.8em", borderRadius: "5px", border: "1px solid transparent" }}
                       disabled={ruleCount === 0}
                       title={
                         ruleCount === 0
@@ -315,7 +316,7 @@ function AliasesPanel({ aliases, rules = [], rulesHash = "", apiJson, apiAction 
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary" disabled={submitting}>
-                  {submitting ? "Saving..." : "Save"}
+                  {submitting ? "Saving..." : editingName ? "Save" : "Add"}
                 </button>
               </div>
             </form>

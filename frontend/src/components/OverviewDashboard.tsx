@@ -32,29 +32,22 @@ function OverviewDashboard({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "14px" }}>
         <section className="glass-card">
           <h2 style={{ marginBottom: "10px" }}>Firewall</h2>
-          <div className="add-form-col" style={{ gap: "6px", fontSize: "0.92em" }}>
-            <div><strong>Status:</strong> {ufw.status || "unknown"}</div>
-            <div><strong>Version:</strong> {ufw.version || "unknown"}</div>
-            <div>
-              <strong>Defaults:</strong>{" "}
-              {defaults.incoming || "?"} (in) / {defaults.outgoing || "?"} (out) / {defaults.routed || "?"} (routed)
-            </div>
-            <div><strong>Logging:</strong> {ufw.logging || "off"}</div>
-            <div><strong>Rules:</strong> {rulesCount}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "14px", rowGap: "6px", fontSize: "0.92em", alignItems: "baseline" }}>
+            <strong>Status:</strong><span>{ufw.status || "unknown"}</span>
+            <strong>Version:</strong><span>{ufw.version || "unknown"}</span>
+            <strong>Defaults:</strong><span>{defaults.incoming || "?"} (in) / {defaults.outgoing || "?"} (out) / {defaults.routed || "?"} (routed)</span>
+            <strong>Logging:</strong><span>{ufw.logging || "off"}</span>
+            <strong>Rules:</strong><span>{rulesCount}</span>
           </div>
         </section>
 
         <section className="glass-card">
           <h2 style={{ marginBottom: "10px" }}>System Diagnostics</h2>
-          <div className="add-form-col" style={{ gap: "6px", fontSize: "0.92em" }}>
-            <div><strong>UFW Binary:</strong> {diagnostics?.ufw?.binary_present ? "OK" : "Missing"}</div>
-            <div><strong>/etc/ufw Config:</strong> {diagnostics?.ufw?.config_dir_present ? "OK" : "Unavailable"}</div>
-            <div>
-              <strong>IPv6:</strong>{" "}
-              Config: {diagnostics?.ufw?.ipv6_config || "unknown"} / Kernel:{" "}
-              {diagnostics?.ufw?.ipv6_kernel ? "Enabled" : "Disabled"}
-            </div>
-            <div><strong>Log Source:</strong> {logSource || "none"}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "14px", rowGap: "6px", fontSize: "0.92em", alignItems: "baseline" }}>
+            <strong>UFW Binary:</strong><span>{diagnostics?.ufw?.binary_present ? "OK" : "Missing"}</span>
+            <strong>/etc/ufw Config:</strong><span>{diagnostics?.ufw?.config_dir_present ? "OK" : "Unavailable"}</span>
+            <strong>IPv6:</strong><span>Config: {diagnostics?.ufw?.ipv6_config || "unknown"} / Kernel: {diagnostics?.ufw?.ipv6_kernel ? "Enabled" : "Disabled"}</span>
+            <strong>Log Source:</strong><span>{logSource || "none"}</span>
           </div>
           {hints.length > 0 && (
             <div className="diagnostic-box" role="alert" style={{ marginTop: "12px" }}>

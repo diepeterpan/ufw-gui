@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.8.0
+
+### Added
+- **Curated Blocklists (`ipset`-backed Threat Feeds & Rules):**
+  - Added `ipset` to the runtime image (`Dockerfile`), `backend/services/blocklists_service.py` (`/app/data/blocklists.json`), `backend/routers/blocklists_router.py` (`/api/blocklists/*`), and a 15-minute `blocklist_sync` background task (`main.py`).
+  - Built-in feed presets (**Spamhaus DROP**, **Spamhaus EDROP**, **FireHOL Level 1**, **Emerging Threats Compromised IPs**, **Tor Exit Nodes**, **IPdeny Country GeoIP**) plus **Custom URL** feeds with `Manual` / `6h` / `24h` refresh intervals, strict IP/CIDR validation, default RFC1918/LAN/loopback protection (`protect_lan`), atomic `ipset restore`/`swap`, and managed `ufw-gui-bl-in` / `ufw-gui-bl-out` / `ufw-gui-bl-fwd` chains.
+  - Added the **Blocklists** management view (`BlocklistsPanel.tsx`) and a **Blocklist Rules** section on **Rules** (`RulesTable.tsx`) with `[blocklist:<name>]` badges, hit counters, schedule clock integration, enable/disable toggles, and delete confirmations.
+
 ## 2.7.0
 
 ### Added

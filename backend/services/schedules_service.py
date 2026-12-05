@@ -310,6 +310,12 @@ async def reconcile_schedules_once(now_dt: datetime | None = None) -> int:
 
         if changed_schedules:
             save_schedules(schedules)
+    try:
+        from backend.services.blocklists_service import reconcile_blocklist_iptables
+
+        await reconcile_blocklist_iptables()
+    except Exception:
+        pass
     return transitions
 
 

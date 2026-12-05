@@ -22,11 +22,13 @@ from backend.routers.aliases_router import router as aliases_router
 
 # --- Import Routers ---
 from backend.routers.auth_router import router as auth_router
+from backend.routers.blocklists_router import router as blocklists_router
 from backend.routers.logs_router import router as logs_router
 from backend.routers.ports_router import router as ports_router
 from backend.routers.reload_router import router as reload_router
 from backend.routers.schedules_router import router as schedules_router
 from backend.routers.ufw_router import router as ufw_router
+from backend.services.blocklists_service import start_blocklist_sync
 from backend.services.database_service import (
     init_db,
     is_empty_uninitialized_data_dir,
@@ -101,6 +103,8 @@ def start_background_monitors(app: FastAPI) -> None:
         app.state.intrusion_task = asyncio.create_task(start_intrusion_monitor())
     if getattr(app.state, "scheduler_task", None) is None:
         app.state.scheduler_task = asyncio.create_task(start_rule_scheduler())
+    if getattr(app.state, "blocklist_task", None) is None:
+        app.state.blocklist_task = asyncio.create_task(start_blocklist_sync())
 
 
 async def ensure_persistent_storage_validated(app: FastAPI) -> None:
@@ -138,6 +142,7 @@ async def lifespan(app: FastAPI):
     app.state.parser_task = None
     app.state.intrusion_task = None
     app.state.scheduler_task = None
+    app.state.blocklist_task = None
     try:
         await ensure_persistent_storage_validated(app)
         diagnostics = collect_diagnostics()
@@ -154,7 +159,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         # Clean up background tasks on shutdown
-        for task_attr in ("parser_task", "intrusion_task", "scheduler_task"):
+        for task_attr in ("parser_task", "intrusion_task", "scheduler_task", "blocklist_task"):
             task = getattr(app.state, task_attr, None)
             if task is not None:
                 task.cancel()
@@ -171,7 +176,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="UFW-WEB API",
     description="Modern firewall management for Linux via Docker",
-    version="2.7.0",
+    version="2.8.0",
     lifespan=lifespan,
 )
 app.state.storage_validation_lock = asyncio.Lock()
@@ -299,6 +304,7 @@ app.include_router(admin_router)
 app.include_router(aliases_router)
 app.include_router(reload_router)
 app.include_router(schedules_router)
+app.include_router(blocklists_router)
 
 register_known_routes(
     [
@@ -312,6 +318,7 @@ register_known_routes(
         ("BG_TASK", "log_parser"),
         ("BG_TASK", "intrusion_monitor"),
         ("BG_TASK", "rule_scheduler"),
+        ("BG_TASK", "blocklist_sync"),
     ]
 )
 
