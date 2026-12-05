@@ -22,6 +22,15 @@ services:
       - UFW_GUI_SECRET_KEY=${UFW_GUI_SECRET_KEY:?Set UFW_GUI_SECRET_KEY in .env}
       - UFW_GUI_SETUP_TOKEN=${UFW_GUI_SETUP_TOKEN:-}
       - UFW_GUI_ENABLE_METRICS=${UFW_GUI_ENABLE_METRICS:-false}
+      # Optional OIDC / SSO Authentication (no auto-provisioning; users must exist in Settings -> Users)
+      # - UFW_GUI_OIDC_ENABLED=true
+      # - UFW_GUI_OIDC_ISSUER_URL=https://auth.example.com/application/o/ufw-web/
+      # - UFW_GUI_OIDC_CLIENT_ID=ufw-web
+      # - UFW_GUI_OIDC_CLIENT_SECRET=your-client-secret
+      # - UFW_GUI_OIDC_REDIRECT_URI=https://ufw.example.com/api/auth/oidc/callback
+      # - UFW_GUI_OIDC_DISPLAY_NAME=Authentik
+      # - UFW_GUI_OIDC_SCOPES=openid profile email
+      # - UFW_GUI_OIDC_USERNAME_CLAIM=preferred_username
     volumes:
       - ./data:/app/data
       - /etc/ufw:/etc/ufw

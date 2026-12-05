@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 export interface UserFormData {
   username: string;
   role: "admin" | "superadmin";
+  auth_type: "local" | "oidc";
   password: string;
   confirmPassword: string;
 }
@@ -10,7 +11,7 @@ export interface UserFormData {
 interface UserModalProps {
   isOpen: boolean;
   mode: "add" | "edit";
-  initialData?: { username: string; role: "admin" | "superadmin" };
+  initialData?: { username: string; role: "admin" | "superadmin"; auth_type?: "local" | "oidc" };
   superadminCount: number;
   onClose: () => void;
   onSubmit: (data: UserFormData) => Promise<string | null>;
@@ -19,6 +20,7 @@ interface UserModalProps {
 const DEFAULT_FORM: UserFormData = {
   username: "",
   role: "admin",
+  auth_type: "local",
   password: "",
   confirmPassword: "",
 };
@@ -47,7 +49,7 @@ function validateUserForm(
 
   const pwd = form.password;
   const confirm = form.confirmPassword;
-  if (mode === "add" || pwd.length > 0 || confirm.length > 0) {
+  if (form.auth_type === "local" && (mode === "add" || pwd.length > 0 || confirm.length > 0)) {
     if (
       Array.from(pwd).length < 12 ||
       new TextEncoder().encode(pwd).length > 72
@@ -81,6 +83,7 @@ function UserModal({
           ? {
               username: initialData.username,
               role: initialData.role,
+              auth_type: initialData.auth_type || "local",
               password: "",
               confirmPassword: "",
             }
@@ -134,7 +137,7 @@ function UserModal({
             </p>
           )}
 
-          <div style={{ display: "grid", gridTemplateColumns: "5fr 3fr", gap: "8px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: "8px" }}>
             <div className="add-form-col">
               <label>Username</label>
               <input
@@ -144,6 +147,19 @@ function UserModal({
                 placeholder="e.g. operator1"
                 maxLength={64}
               />
+            </div>
+
+            <div className="add-form-col">
+              <label>Auth Type</label>
+              <select
+                value={form.auth_type}
+                onChange={(e) =>
+                  setForm({ ...form, auth_type: e.target.value as "local" | "oidc", password: "", confirmPassword: "" })
+                }
+              >
+                <option value="local">Local</option>
+                <option value="oidc">OIDC</option>
+              </select>
             </div>
 
             <div className="add-form-col">
@@ -160,30 +176,38 @@ function UserModal({
             </div>
           </div>
 
-          <label style={{ marginTop: "7px" }}>
-            {mode === "add" ? "Password" : "New Password (optional)"}{" "}
-            <span style={{ fontWeight: 400 }}>(12–72 characters)</span>
-          </label>
-          <input
-            type="password"
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-            placeholder={
-              mode === "add" ? "Enter password" : "Leave blank to keep current password"
-            }
-            maxLength={72}
-            autoComplete="new-password"
-          />
+          {form.auth_type === "oidc" ? (
+            <p style={{ margin: "8px 0 0", fontSize: "0.85em", color: "var(--text-muted)" }}>
+              This user authenticates via the configured OIDC provider (no local password). Username must match the provider&apos;s username/email claim.
+            </p>
+          ) : (
+            <>
+              <label style={{ marginTop: "7px" }}>
+                {mode === "add" ? "Password" : "New Password (optional)"}{" "}
+                <span style={{ fontWeight: 400 }}>(12–72 characters)</span>
+              </label>
+              <input
+                type="password"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder={
+                  mode === "add" ? "Enter password" : "Leave blank to keep current password"
+                }
+                maxLength={72}
+                autoComplete="new-password"
+              />
 
-          <label style={{ marginTop: "7px" }}>Confirm Password</label>
-          <input
-            type="password"
-            value={form.confirmPassword}
-            onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
-            placeholder="Re-type password"
-            maxLength={72}
-            autoComplete="new-password"
-          />
+              <label style={{ marginTop: "7px" }}>Confirm Password</label>
+              <input
+                type="password"
+                value={form.confirmPassword}
+                onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+                placeholder="Re-type password"
+                maxLength={72}
+                autoComplete="new-password"
+              />
+            </>
+          )}
 
           <div className="modal-actions">
             <button type="button" className="btn-slate" onClick={onClose} disabled={submitting}>

@@ -40,6 +40,7 @@ function App() {
   const { t, roleLabel } = useI18n()
   const { showToast } = useToast()
   const [token, setToken] = useState(readAuthToken)
+  const [oidcError, setOidcError] = useState<string | null>(null)
   const [user, setUser] = useState<any>(null)
   const [setupNeeded, setSetupNeeded] = useState<boolean | null>(null)
   const [storageInitialized, setStorageInitialized] = useState<boolean>(true)
@@ -116,9 +117,24 @@ function App() {
   }
 
   const handleLogin = (newToken: string) => {
+    setOidcError(null)
     writeAuthToken(newToken)
     setToken(newToken)
   }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const oToken = params.get("oidc_token")
+    const oErr = params.get("oidc_error")
+    if (oToken || oErr) {
+      window.history.replaceState(null, "", window.location.pathname || "/")
+      if (oToken) {
+        handleLogin(oToken)
+      } else if (oErr) {
+        setOidcError(oErr)
+      }
+    }
+  }, [])
 
   const checkSetup = async () => {
     try {
@@ -490,7 +506,7 @@ function App() {
       />
     )
   }
-  if (!token) return <LoginForm onLogin={handleLogin} />
+  if (!token) return <LoginForm onLogin={handleLogin} initialError={oidcError} />
 
   const navItems = [
     { id: "dashboard", label: "Dashboard", superadminOnly: false },
@@ -540,9 +556,11 @@ function App() {
         </div>
         <div className="header-actions">
           <div className="user-tag">{user?.username} ({roleLabel(user?.role || "")})</div>
-          <button type="button" className="btn-logout" onClick={() => setChangePasswordOpen(true)}>
-            Change Password
-          </button>
+          {user?.auth_type !== "oidc" && (
+            <button type="button" className="btn-logout" onClick={() => setChangePasswordOpen(true)}>
+              Change Password
+            </button>
+          )}
           <button className="btn-logout" onClick={logout}>{t("action.logout")}</button>
           <button
             type="button"

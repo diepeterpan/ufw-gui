@@ -1,6 +1,6 @@
 fastapi==0.115.0
 uvicorn==0.32.0
-PyJWT==2.15.0
+PyJWT[crypto]==2.15.0
 python-multipart==0.0.32
 requests==2.34.2
 python-dotenv==1.2.2

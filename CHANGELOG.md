@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.11.0
+
+### Added
+- **OIDC / SSO Authentication (No Auto-Provisioning):**
+  - Added `PyJWT[crypto]==2.15.0`, `backend/services/oidc_service.py` (OIDC Discovery, PKCE `S256`, `state`/`nonce`, JWKS ID-token verification), and `/api/auth/oidc/config`, `/api/auth/oidc/login`, `/api/auth/oidc/callback` (`auth_router.py`), configured via `UFW_GUI_OIDC_*` Compose environment variables.
+  - Added `auth_type` (`local` | `oidc`) to the `users` table (`filesystem_service.py`) and `/api/users` endpoints (`admin_router.py`), with strict separation (OIDC users cannot sign in with or change a local password; local users cannot sign in via OIDC; unprovisioned OIDC users are rejected).
+  - Updated `LoginForm.tsx` (shows **Sign in with \<provider\>** when OIDC is enabled), `SettingsPanel.tsx` (**Auth Type** `Local` / `OIDC` badge in the **Users** grid), `UserModal.tsx` (**Auth Type** selector hiding password fields for OIDC users), and `App.tsx` (hides **Change Password** for OIDC users and handles OIDC callback tokens/errors).
+
 ## 2.10.0
 
 ### Added

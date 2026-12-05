@@ -11,7 +11,7 @@ import stat
 import tempfile
 from contextlib import closing
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import HTTPException
 
@@ -98,6 +98,18 @@ def _application_database_is_valid(
 # --- Users ---
 
 
+_USER_AUTH_TABLE_DDL = """
+CREATE TABLE IF NOT EXISTS user_auth_providers (
+    username TEXT PRIMARY KEY,
+    auth_type TEXT NOT NULL DEFAULT 'local'
+)
+"""
+
+
+def _ensure_user_auth_table(conn: sqlite3.Connection) -> None:
+    conn.execute(_USER_AUTH_TABLE_DDL)
+
+
 def load_users() -> dict:
     db_path = os.path.join(DATA_DIR, "stats.db")
     if not os.path.exists(db_path):
@@ -110,18 +122,38 @@ def load_users() -> dict:
             legacy_users = json.load(source)
         with closing(connect_existing_database(db_path)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
+            _ensure_user_auth_table(conn)
             for username, data in legacy_users.items():
                 conn.execute(
                     "INSERT OR IGNORE INTO users (username, password, role) VALUES (?, ?, ?)",
                     (username, data["password"], data.get("role", "admin")),
                 )
+                if data.get("auth_type") in ("local", "oidc"):
+                    conn.execute(
+                        "INSERT OR IGNORE INTO user_auth_providers (username, auth_type) VALUES (?, ?)",
+                        (username, data["auth_type"]),
+                    )
         os.remove(USER_DATA_FILE)
 
     # Explicitly close connections even if reading fails.
     with closing(connect_existing_database(db_path)) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("SELECT username, password, role FROM users").fetchall()
-    return {r["username"]: {"password": r["password"], "role": r["role"]} for r in rows}
+        has_auth_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_auth_providers'"
+        ).fetchone()
+        auth_map: dict[str, str] = {}
+        if has_auth_tbl:
+            for ar in conn.execute("SELECT username, auth_type FROM user_auth_providers").fetchall():
+                auth_map[ar["username"]] = ar["auth_type"] or "local"
+    return {
+        r["username"]: {
+            "password": r["password"],
+            "role": r["role"],
+            "auth_type": auth_map.get(r["username"], "local"),
+        }
+        for r in rows
+    }
 
 
 def create_initial_admin(username: str, password_hash: str) -> bool:
@@ -149,13 +181,19 @@ def create_initial_admin(username: str, password_hash: str) -> bool:
 
 
 def create_regular_user(
-    actor: str, username: str, password_hash: str, role: str = "admin"
+    actor: str,
+    username: str,
+    password_hash: str,
+    role: str = "admin",
+    auth_type: str = "local",
 ) -> Literal["created", "forbidden", "exists"]:
     """Create one user after rechecking the actor under a write transaction."""
     clean_role = role if role in ("admin", "superadmin") else "admin"
+    clean_auth = auth_type if auth_type in ("local", "oidc") else "local"
     database_path = os.path.join(DATA_DIR, "stats.db")
     with closing(connect_existing_database(database_path)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
+        _ensure_user_auth_table(conn)
         actor_row = conn.execute(
             "SELECT role FROM users WHERE username = ?", (actor,)
         ).fetchone()
@@ -170,6 +208,11 @@ def create_regular_user(
             "INSERT INTO users (username, password, role) VALUES (?, ?, ?)",
             (username, password_hash, clean_role),
         )
+        if clean_auth != "local":
+            conn.execute(
+                "INSERT OR REPLACE INTO user_auth_providers (username, auth_type) VALUES (?, ?)",
+                (username, clean_auth),
+            )
         return "created"
 
 
@@ -178,11 +221,13 @@ def update_user_record(
     username: str,
     role: str | None = None,
     password_hash: str | None = None,
+    auth_type: str | None = None,
 ) -> Literal["updated", "forbidden", "not_found", "last_superadmin"]:
-    """Update a user's role and/or password under a write transaction."""
+    """Update a user's role, password, and/or auth_type under a write transaction."""
     database_path = os.path.join(DATA_DIR, "stats.db")
     with closing(connect_existing_database(database_path)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
+        _ensure_user_auth_table(conn)
         actor_row = conn.execute(
             "SELECT role FROM users WHERE username = ?", (actor,)
         ).fetchone()
@@ -199,20 +244,24 @@ def update_user_record(
             ).fetchone()[0]
             if count <= 1:
                 return "last_superadmin"
-        if role is not None and password_hash is not None:
+        updates: list[str] = []
+        params: list[Any] = []
+        if role is not None:
+            updates.append("role = ?")
+            params.append(role)
+        if password_hash is not None:
+            updates.append("password = ?")
+            params.append(password_hash)
+        if updates:
+            params.append(username)
             conn.execute(
-                "UPDATE users SET role = ?, password = ? WHERE username = ?",
-                (role, password_hash, username),
+                f"UPDATE users SET {', '.join(updates)} WHERE username = ?",
+                tuple(params),
             )
-        elif role is not None:
+        if auth_type is not None and auth_type in ("local", "oidc"):
             conn.execute(
-                "UPDATE users SET role = ? WHERE username = ?",
-                (role, username),
-            )
-        elif password_hash is not None:
-            conn.execute(
-                "UPDATE users SET password = ? WHERE username = ?",
-                (password_hash, username),
+                "INSERT OR REPLACE INTO user_auth_providers (username, auth_type) VALUES (?, ?)",
+                (username, auth_type),
             )
         return "updated"
 

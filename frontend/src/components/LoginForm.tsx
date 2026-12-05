@@ -1,13 +1,40 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { useI18n } from "../i18n"
 
 interface LoginProps {
   onLogin: (token: string) => void;
+  initialError?: string | null;
 }
 
-function LoginForm({ onLogin }: LoginProps) {
+function LoginForm({ onLogin, initialError = null }: LoginProps) {
   const { t } = useI18n()
-  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = useState<string | null>(initialError)
+  const [oidcConfig, setOidcConfig] = useState<{ enabled: boolean; display_name: string }>({
+    enabled: false,
+    display_name: "SSO / OIDC",
+  })
+
+  useEffect(() => {
+    if (initialError) setErrorMsg(initialError)
+  }, [initialError])
+
+  useEffect(() => {
+    let active = true
+    fetch("/api/auth/oidc/config")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && typeof data.enabled === "boolean") {
+          setOidcConfig({
+            enabled: data.enabled,
+            display_name: data.display_name || "SSO / OIDC",
+          })
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -23,7 +50,12 @@ function LoginForm({ onLogin }: LoginProps) {
     try {
       const res = await fetch("/api/auth/login", { method: "POST", body: fd });
       if (!res.ok) {
-        setErrorMsg(t("login.failed"));
+        const errData = await res.json().catch(() => ({}));
+        setErrorMsg(
+          res.status === 403 && typeof errData?.detail === "string"
+            ? errData.detail
+            : t("login.failed")
+        );
         return;
       }
 
@@ -69,6 +101,25 @@ function LoginForm({ onLogin }: LoginProps) {
           </p>
         )}
         <button className="btn-reload">{t("login.submit")}</button>
+        {oidcConfig.enabled && (
+          <>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", margin: "6px 0", color: "var(--text-muted)", fontSize: "0.82rem" }}>
+              <span style={{ flex: 1, height: "1px", background: "var(--card-border)" }} />
+              <span>or</span>
+              <span style={{ flex: 1, height: "1px", background: "var(--card-border)" }} />
+            </div>
+            <button
+              type="button"
+              className="btn-slate"
+              style={{ width: "100%" }}
+              onClick={() => {
+                window.location.href = "/api/auth/oidc/login";
+              }}
+            >
+              Sign in with {oidcConfig.display_name}
+            </button>
+          </>
+        )}
       </form>
     </div>
   );

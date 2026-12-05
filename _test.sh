@@ -5,8 +5,8 @@ COMPOSE_FILE="docker-compose.test.yml"
 CONTAINERS=("ufw-web-test-ui" "ufw-web-test-peer")
 
 echo "Running unit tests..."
-docker run --rm -v "$(pwd):/app" -w /app python:3.12-slim \
-  sh -c "pip install -q pytest -r backend/requirements.txt -r backend/requirements-test.txt && PYTHONPATH=/app pytest tests/"
+docker run --rm -v "$(pwd):/app" -v ufw-pip-cache:/root/.cache/pip -w /app python:3.12-slim \
+  sh -c "pip install --timeout 60 --retries 5 pytest -r backend/requirements.txt -r backend/requirements-test.txt && PYTHONPATH=/app pytest tests/"
 
 running=false
 for c in "${CONTAINERS[@]}"; do

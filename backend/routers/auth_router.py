@@ -8,7 +8,10 @@ import sqlite3
 import time
 from collections import defaultdict, deque
 
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 
 from backend.services.auth_service import (
@@ -30,6 +33,11 @@ from backend.services.filesystem_service import (
     create_initial_admin,
     get_token_version,
     load_users,
+)
+from backend.services.oidc_service import (
+    create_authorization_url,
+    get_oidc_config,
+    verify_callback_and_extract_username,
 )
 from backend.utils.validators import is_valid_new_password, is_valid_username
 
@@ -174,6 +182,11 @@ async def login(
     _login_limiter.check(client_ip)
     users = load_users()
     u = users.get(form_data.username)
+    if u and u.get("auth_type", "local") == "oidc":
+        raise HTTPException(
+            status_code=403,
+            detail="This account uses OIDC authentication.",
+        )
     if not u or not verify_password(form_data.password, u["password"]):
         _login_limiter.record_failure(client_ip)
         raise HTTPException(status_code=401, detail="Incorrect username or password")
@@ -246,6 +259,8 @@ async def change_password(
 
     users = load_users()
     record = users.get(user["username"])
+    if record and record.get("auth_type", "local") == "oidc":
+        raise HTTPException(status_code=403, detail="OIDC accounts cannot change local password")
     if not record or not verify_password(current_password, record["password"]):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
 
@@ -259,3 +274,63 @@ async def change_password(
     bump_token_version(user["username"])
     log_action(user["username"], "CHANGE_OWN_PASSWORD", user["username"])
     return {"status": "success"}
+
+
+@router.get("/oidc/config")
+async def oidc_public_config():
+    cfg = get_oidc_config()
+    return {
+        "enabled": cfg["enabled"],
+        "display_name": cfg["display_name"],
+    }
+
+
+@router.get("/oidc/login")
+async def oidc_login(request: Request):
+    default_cb = f"{str(request.base_url).rstrip('/')}/api/auth/oidc/callback"
+    try:
+        auth_url = create_authorization_url(default_cb)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RedirectResponse(url=auth_url, status_code=302)
+
+
+@router.get("/oidc/callback")
+async def oidc_callback(
+    code: str = "",
+    state: str = "",
+    error: str = "",
+):
+    if error:
+        return RedirectResponse(url=f"/?{urlencode({'oidc_error': error})}", status_code=302)
+    if not code or not state:
+        return RedirectResponse(
+            url=f"/?{urlencode({'oidc_error': 'Missing OIDC authorization code or state'})}",
+            status_code=302,
+        )
+    try:
+        username = verify_callback_and_extract_username(code, state)
+    except Exception as exc:
+        return RedirectResponse(
+            url=f"/?{urlencode({'oidc_error': str(exc)})}",
+            status_code=302,
+        )
+
+    users = load_users()
+    u = users.get(username)
+    if not u:
+        return RedirectResponse(
+            url=f"/?{urlencode({'oidc_error': f'User {username} is not provisioned in UFW Management'})}",
+            status_code=302,
+        )
+    if u.get("auth_type", "local") != "oidc":
+        return RedirectResponse(
+            url=f"/?{urlencode({'oidc_error': 'Local users cannot sign in via OIDC'})}",
+            status_code=302,
+        )
+
+    role = u.get("role", "admin")
+    tv = get_token_version(username)
+    access_token = create_access_token(username, role, token_version=tv)
+    log_action(username, "LOGIN_OIDC", f"{username} ({role})")
+    return RedirectResponse(url=f"/?{urlencode({'oidc_token': access_token})}", status_code=302)

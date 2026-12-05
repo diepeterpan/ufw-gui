@@ -82,32 +82,43 @@ async def get_users(user=current_user_dependency):
         raise HTTPException(status_code=403)
     users = load_users()
     return [
-        {"username": name, "role": data.get("role")} for name, data in users.items()
+        {
+            "username": name,
+            "role": data.get("role"),
+            "auth_type": data.get("auth_type", "local"),
+        }
+        for name, data in users.items()
     ]
 
 
 @router.post("/users")
 async def add_user(
     username: str = Body(..., max_length=64),
-    password: str = Body(..., max_length=72),
+    password: str = Body("", max_length=72),
     role: str = Body("admin", max_length=32),
+    auth_type: str = Body("local", max_length=16),
     user=current_user_dependency,
 ):
     if user["role"] != "superadmin":
         raise HTTPException(status_code=403)
     clean_role = role.strip().lower() if isinstance(role, str) else "admin"
+    clean_auth = auth_type.strip().lower() if isinstance(auth_type, str) else "local"
     if len(username) > 64 or not is_valid_username(username):
         raise HTTPException(status_code=400, detail="Invalid username")
     if clean_role not in ("admin", "superadmin"):
         raise HTTPException(status_code=400, detail="Role must be 'admin' or 'superadmin'")
-    if not is_valid_new_password(password):
+    if clean_auth not in ("local", "oidc"):
+        raise HTTPException(status_code=400, detail="Auth type must be 'local' or 'oidc'")
+    if clean_auth == "local" and not is_valid_new_password(password):
         raise HTTPException(status_code=400, detail="Invalid password length")
+
+    pwd_hash = hash_password(password) if clean_auth == "local" else "!oidc-managed!"
 
     try:
         # Preserve legacy-user migration, but never use a stale snapshot for writes.
         load_users()
         result = create_regular_user(
-            user["username"], username, hash_password(password), role=clean_role
+            user["username"], username, pwd_hash, role=clean_role, auth_type=clean_auth
         )
     except sqlite3.Error as exc:
         logger.warning("Failed to add user (%s).", type(exc).__name__)
@@ -116,7 +127,7 @@ async def add_user(
         raise HTTPException(status_code=403)
     if result == "exists":
         raise HTTPException(status_code=409, detail="User already exists")
-    log_action(user["username"], "ADD_USER", f"{username} ({clean_role})")
+    log_action(user["username"], "ADD_USER", f"{username} ({clean_role}, {clean_auth})")
     return {"status": "success"}
 
 
@@ -125,6 +136,7 @@ async def update_user(
     username: str,
     role: str | None = Body(None, max_length=32),
     password: str | None = Body(None, max_length=72),
+    auth_type: str | None = Body(None, max_length=16),
     user=current_user_dependency,
 ):
     if user["role"] != "superadmin":
@@ -138,19 +150,25 @@ async def update_user(
         if clean_role not in ("admin", "superadmin"):
             raise HTTPException(status_code=400, detail="Role must be 'admin' or 'superadmin'")
 
+    clean_auth: str | None = None
+    if auth_type is not None:
+        clean_auth = auth_type.strip().lower() if isinstance(auth_type, str) else "local"
+        if clean_auth not in ("local", "oidc"):
+            raise HTTPException(status_code=400, detail="Auth type must be 'local' or 'oidc'")
+
     pwd_hash: str | None = None
     if password is not None and password != "":
         if not is_valid_new_password(password):
             raise HTTPException(status_code=400, detail="Invalid password length")
         pwd_hash = hash_password(password)
 
-    if clean_role is None and pwd_hash is None:
-        raise HTTPException(status_code=400, detail="Specify a role or a new password")
+    if clean_role is None and pwd_hash is None and clean_auth is None:
+        raise HTTPException(status_code=400, detail="Specify a role, auth type, or a new password")
 
     try:
         load_users()
         result = update_user_record(
-            user["username"], username, role=clean_role, password_hash=pwd_hash
+            user["username"], username, role=clean_role, password_hash=pwd_hash, auth_type=clean_auth
         )
     except sqlite3.Error as exc:
         logger.warning("Failed to update user (%s).", type(exc).__name__)

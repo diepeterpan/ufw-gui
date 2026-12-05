@@ -137,4 +137,10 @@ async def get_current_user(token: str = token_dependency) -> dict:
         raise HTTPException(status_code=401, detail="Invalid authentication")
     if payload.get("tv", 1) != get_token_version(username):
         raise HTTPException(status_code=401, detail="Token has been revoked")
-    return {"username": username, "role": users[username].get("role", "admin")}
+    res = {
+        "username": username,
+        "role": users[username].get("role", "admin"),
+    }
+    if users[username].get("auth_type", "local") == "oidc":
+        res["auth_type"] = "oidc"
+    return res

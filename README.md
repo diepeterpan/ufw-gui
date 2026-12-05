@@ -305,6 +305,7 @@ docker run --rm --network container:ufw-web-test-ui \
   - Self-hosted **Geist Sans** typography, non-blocking toast notifications for API actions/imports, and responsive viewport-scaled table heights.
 - **Onboarding & Authentication**:
   - First-time setup requires HTTPS, `UFW_GUI_SETUP_TOKEN`, username validation, and a `12–72` character password with **Confirm Password**.
+  - Supports **Local** and **OIDC / SSO** authentication (configured via `UFW_GUI_OIDC_ENABLED`, `UFW_GUI_OIDC_ISSUER_URL`, `UFW_GUI_OIDC_CLIENT_ID`, `UFW_GUI_OIDC_CLIENT_SECRET`, `UFW_GUI_OIDC_REDIRECT_URI`, `UFW_GUI_OIDC_DISPLAY_NAME`, `UFW_GUI_OIDC_SCOPES`, `UFW_GUI_OIDC_USERNAME_CLAIM`) with PKCE `S256` & JWKS verification, strict Local/OIDC separation, **no auto-provisioning** (users must be pre-created in **Settings → Users** with `Auth Type: OIDC`), and `Local` / `OIDC` badges in the **Users** grid.
 - **Dashboard**:
   - **Blocked Traffic (Last 24h)** chart with `Min`, `Max`, and `Avg` summary.
   - **Firewall** card (status, version, defaults, logging level, rule count).

@@ -35,7 +35,7 @@ function SettingsPanel({
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [userModalMode, setUserModalMode] = useState<"add" | "edit">("add");
   const [editingUser, setEditingUser] = useState<
-    { username: string; role: "admin" | "superadmin" } | undefined
+    { username: string; role: "admin" | "superadmin"; auth_type?: "local" | "oidc" } | undefined
   >(undefined);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<any | null>(null);
   const [confirmDeleteChannel, setConfirmDeleteChannel] = useState<NotificationChannelItem | null>(null);
@@ -54,6 +54,7 @@ function SettingsPanel({
     setEditingUser({
       username: u.username,
       role: u.role === "superadmin" ? "superadmin" : "admin",
+      auth_type: u.auth_type === "oidc" ? "oidc" : "local",
     });
     setUserModalOpen(true);
   };
@@ -62,16 +63,20 @@ function SettingsPanel({
     if (userModalMode === "add") {
       const res = await apiJson("/api/users", "POST", {
         username: data.username,
-        password: data.password,
+        password: data.auth_type === "local" ? data.password : "",
         role: data.role,
+        auth_type: data.auth_type,
       });
       if (!res.ok) return res.error || "Failed to add user.";
       setUserModalOpen(false);
       return null;
     }
 
-    const body: { role?: string; password?: string } = { role: data.role };
-    if (data.password) {
+    const body: { role?: string; password?: string; auth_type?: string } = {
+      role: data.role,
+      auth_type: data.auth_type,
+    };
+    if (data.auth_type === "local" && data.password) {
       body.password = data.password;
     }
     const res = await apiJson(`/api/users/${encodeURIComponent(data.username)}`, "PUT", body);
@@ -148,6 +153,7 @@ function SettingsPanel({
             <thead>
               <tr>
                 <th>Username</th>
+                <th>Auth Type</th>
                 <th>Role</th>
                 <th>Manage</th>
               </tr>
@@ -156,6 +162,13 @@ function SettingsPanel({
               {users.map((u: any) => (
                 <tr key={u.username}>
                   <td>{u.username}</td>
+                  <td>
+                    {u.auth_type === "oidc" ? (
+                      <span className="badge-ok">OIDC</span>
+                    ) : (
+                      <span className="badge-muted">Local</span>
+                    )}
+                  </td>
                   <td>{roleLabel(u.role)}</td>
                   <td>
                     <div className="rule-actions">
@@ -184,7 +197,7 @@ function SettingsPanel({
               ))}
               {users.length === 0 && (
                 <tr>
-                  <td colSpan={3} className="empty">
+                  <td colSpan={4} className="empty">
                     No users found
                   </td>
                 </tr>
